@@ -240,6 +240,31 @@ final class Dictionary {
     return []
   }
 
+  /// Like `lookup`, without the surfaces. `isPrefix` tells whether any reading
+  /// starts with `key`.
+  func costs(
+    key: [UInt8]
+  ) -> (entries: [(cost: Int, lid: UInt16, rid: UInt16)], isPrefix: Bool) {
+    var low = 0
+    var high = groupCount
+    while low < high {
+      let mid = (low + high) >> 1
+      if compareKey(groupIndex: mid, key: key) < 0 { low = mid + 1 } else { high = mid }
+    }
+    guard low < groupCount, keyBytes(low).starts(with: key) else { return ([], false) }
+    guard compareKey(groupIndex: low, key: key) == 0 else { return ([], true) }
+    let base = groupsOffset + low * 12
+    let first = readU32(base + 8)
+    let entries = (first..<(first + readU16(base + 6))).map { entry in
+      let offset = entriesOffset + entry * 12
+      return (
+        cost: Int(readU16(offset + 6)), lid: UInt16(readU16(offset + 8)),
+        rid: UInt16(readU16(offset + 10))
+      )
+    }
+    return (entries, true)
+  }
+
   /// The `limit` cheapest entries whose reading starts with `prefix`.
   ///
   /// `score` receives the entry's cost and POS ids and the number of characters

@@ -103,8 +103,25 @@ While typing, up to 3 suggestions are shown: the conversion of the text so far
 and, from 3 characters on, dictionary words that start with it. Tab or Down
 opens the full list.
 
+### Bunsetsu preview
+
+While converting, the top of the candidate window shows how the text is divided,
+one box per bunsetsu, with the selected one highlighted. Left and Right select a
+bunsetsu, Shift+Left and Shift+Right resize it. A single bunsetsu has no preview.
+
 ### Typo assistance
 
+- `TypoCorrector` looks for one wrong key when converting with Space: a
+  neighboring key, a missed or additional key, or two swapped keys. Each
+  possible text is scored by its conversion cost, and the best one is offered
+  if it is clearly more natural than what was typed.
+  - If letters were left in the middle (`おくりmす`), the correction comes first
+    and the original second, marked `入力のまま`. Esc brings back what was typed.
+  - Otherwise, and if the correction would only drop the letters (`ぷらんbで`),
+    the conversion stays as it is and the correction comes second, marked
+    `もしかして` with an orange badge. While another bunsetsu is selected, the
+    badge and the correction are shown below its candidates.
+  - Choosing a marked candidate is not learned.
 - `KeyCorrector` fixes readings such as `みんあ` -> `みんな` and `きっって` ->
   `きって` during conversion. It is off after a bunsetsu is resized, as in Mozc.
 

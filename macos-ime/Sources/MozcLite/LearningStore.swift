@@ -163,6 +163,8 @@ final class LearningStore {
     return Int(min(2500, 700 * log(1 + currentScore(entry))))
   }
 
+  var isEmpty: Bool { words.isEmpty }
+
   /// Words the user chose over others, with their cost discount.
   func correctedWords(reading: String) -> [(word: LearnedWord, bonus: Int)] {
     // One-character readings match everywhere, so they are left alone.

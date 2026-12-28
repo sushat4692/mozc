@@ -14,6 +14,7 @@ final class Engine {
   let converter: Converter
   let predictor: Predictor
   let usages: UsageDictionary
+  let typoCorrector: TypoCorrector?
 
   init(resources: URL, userDictionaryURL: URL, learningURL: URL) {
     learning = LearningStore(fileURL: learningURL)
@@ -35,6 +36,13 @@ final class Engine {
         variantsURL: resources.appendingPathComponent("ivs_variants.tsv")),
       learning: learning)
     predictor = Predictor(converter: converter)
+    if let dictionary = converter.dictionary {
+      typoCorrector = TypoCorrector(
+        converter: converter, dictionary: dictionary,
+        romaji: RomajiConverter(tsvURL: romajiTableURL))
+    } else {
+      typoCorrector = nil
+    }
     usages = UsageDictionary(
       url: resources.appendingPathComponent("usage_dict.txt"),
       inflectionURL: resources.appendingPathComponent("cforms.def"))

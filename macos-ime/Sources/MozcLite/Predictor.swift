@@ -7,6 +7,12 @@ struct Prediction {
   /// Nil when choosing the candidate should not be learned.
   var hint: LearnedWord?
   var note: String?
+  /// How many of the following bunsetsu the surface stands for as well.
+  var covered = 0
+  /// What the surface is really read as, if that differs from `reading`.
+  var correctedReading: String?
+  /// The text was probably mistyped and this is what was meant.
+  var isTypoSuggestion = false
 
   init(reading: String, surface: String, hint: LearnedWord?, note: String? = nil) {
     self.note = note

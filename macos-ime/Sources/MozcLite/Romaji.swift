@@ -153,6 +153,32 @@ final class RomajiConverter {
     return output
   }
 
+  /// What one key does after `pending`, without changing the current input.
+  func step(from pending: String, key: Character) -> (kana: [Unicode.Scalar], pending: String) {
+    return resolved(pending + String(key).lowercased(), flush: false)
+  }
+
+  /// The kana that `pending` becomes at the end of the input.
+  func finish(_ pending: String) -> [Unicode.Scalar] {
+    return resolved(pending, flush: true).kana
+  }
+
+  private var stepCache: [String: (kana: [Unicode.Scalar], pending: String)] = [:]
+
+  private func resolved(
+    _ text: String, flush: Bool
+  ) -> (kana: [Unicode.Scalar], pending: String) {
+    let cacheKey = flush ? text + "\n" : text
+    if let cached = stepCache[cacheKey] { return cached }
+    let saved = pending
+    pending = text
+    let result = (kana: Array(resolve(flush: flush).unicodeScalars), pending: pending)
+    pending = saved
+    if stepCache.count > 5000 { stepCache.removeAll() }
+    stepCache[cacheKey] = result
+    return result
+  }
+
   func backspace() {
     if !pending.isEmpty {
       pending.removeLast()

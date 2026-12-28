@@ -304,7 +304,7 @@ final class Converter {
     }
   }
 
-  private func transitionCost(rid: UInt16, lid: UInt16) -> Int {
+  func transitionCost(rid: UInt16, lid: UInt16) -> Int {
     guard let dictionary = dictionary else { return 0 }
     let cost = dictionary.transitionCost(rid: rid, lid: lid)
     if dictionary.isContentWordWithConjugation(lid: lid)

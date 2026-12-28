@@ -34,8 +34,14 @@ private final class Client: NSObject, IMKTextInput {
 private final class Panel: CandidateDisplay {
   var candidates: [Prediction] = []
   func hide() { candidates = [] }
-  func update(candidates: [Prediction], selectedIndex: Int?, characterIndex: Int, client: Any?) {
+  var context: ConversionContext?
+  var typoSuggestion: String? { context?.typoSuggestion }
+  func update(
+    candidates: [Prediction], selectedIndex: Int?, characterIndex: Int,
+    context: ConversionContext?, client: Any?
+  ) {
     self.candidates = candidates
+    self.context = context
   }
 }
 
@@ -89,6 +95,91 @@ final class InputControllerTests: XCTestCase {
     XCTAssertEqual(client.out, out, "committed by \(keys)", line: line)
     XCTAssertEqual(client.marked, marked, "marked by \(keys)", line: line)
     if let cursor = cursor { XCTAssertEqual(client.cursor, cursor, "cursor", line: line) }
+  }
+
+  func testTypos() {
+    // Letters in the middle: the correction comes first, the original second.
+    type("kaiginosiryouwookurimsu SP RET", out: "会議の資料を送ります")
+    type("kaiginosiryouwookurimsu SP ESC", out: "", marked: "かいぎのしりょうをおくりmす")
+    type("kaiginosiryouwookurimsu SP BS", out: "", marked: "かいぎのしりょうをおくりm")
+    type("kaiginosiryouwookurimsu SP ESC SP RET a", out: "会議の資料を送ります", marked: "あ")
+    type("kaiginosiryouwookurimsu SP BLUR kyouha SP ESC", out: "会議の資料を送ります", marked: "きょうは")
+    type("kaiginosiryouwookurimsu RET", out: "かいぎのしりょうをおくりmす")
+    // Otherwise nothing changes unless the user chooses the correction.
+    type("arigatougozainasu SP RET", out: "ありがとうございなす")
+    type("arigatougozainasu SP SP RET", out: "ありがとうございます")
+    type("puranbde SP RET", out: "プランｂで")
+    type("puranbde SP SP RET", out: "プランで")
+  }
+
+  func testTypoCandidates() {
+    for keys in ["arigatougozainasu", "osewaninatteorimsu", "kaiginosiryouwookurimsu", "sirnaihitogairu"] {
+      let client = Client()
+      let controller = MozcLiteInputController(server: nil, delegate: nil, client: nil)!
+      let panel = Panel()
+      controller.candidatePanel = panel
+      func press(_ code: UInt16, _ text: String) {
+        let event = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+          context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false,
+          keyCode: code)
+        _ = controller.handle(event, client: client)
+      }
+      for key in keys { press(0, String(key)) }
+      press(49, " ")
+      let first = client.marked
+      // Look for the bunsetsu with the correction and choose it.
+      for _ in 0..<8 where !panel.candidates.contains(where: { $0.correctedReading != nil }) {
+        press(124, "\u{F703}")
+      }
+      let candidates = panel.candidates
+      guard candidates.count > 1, candidates[1].correctedReading != nil else {
+        XCTFail("no correction of \(keys)")
+        continue
+      }
+      press(49, " ")
+      let second = client.marked
+      press(124, "\u{F703}")
+      press(123, "\u{F702}")
+      XCTAssertEqual(client.marked, second, keys)
+      press(126, "\u{F700}")
+      XCTAssertEqual(client.marked, first, keys)
+      press(49, " ")
+      press(36, "\r")
+      XCTAssertEqual(client.out, second, keys)
+    }
+  }
+
+  /// A mistake in a bunsetsu that is not focused is announced as well.
+  func testTypoSuggestionElsewhere() {
+    let client = Client()
+    let controller = MozcLiteInputController(server: nil, delegate: nil, client: nil)!
+    let panel = Panel()
+    controller.candidatePanel = panel
+    func press(_ code: UInt16, _ text: String) {
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false,
+        keyCode: code)
+      _ = controller.handle(event, client: client)
+    }
+    for key in "kyouhaarigatougozainasu" { press(0, String(key)) }
+    press(49, " ")
+    XCTAssertFalse(panel.candidates.contains(where: \.isTypoSuggestion))
+    XCTAssertEqual(panel.typoSuggestion, "ありがとうございます")
+    XCTAssertEqual(panel.context?.parts.joined(), client.marked)
+    XCTAssertEqual(panel.context?.focusedPart, 0)
+    press(124, "\u{F703}")
+    XCTAssertTrue(panel.candidates[1].isTypoSuggestion)
+    XCTAssertNil(panel.typoSuggestion)
+    press(49, " ")
+    // The correction replaces several bunsetsu.
+    XCTAssertEqual(panel.context?.parts, ["今日は", "ありがとうございます"])
+    XCTAssertEqual(panel.context?.focusedPart, 1)
+    press(123, "\u{F702}")
+    XCTAssertNil(panel.typoSuggestion, "already chosen")
+    press(36, "\r")
+    XCTAssertEqual(client.out, "今日はありがとうございます")
   }
 
   func testConversion() {

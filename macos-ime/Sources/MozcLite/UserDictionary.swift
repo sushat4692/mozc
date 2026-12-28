@@ -192,6 +192,8 @@ final class UserDictionary {
     return tokens.isEmpty ? [] : tokens[Self.lookupKey(reading)] ?? []
   }
 
+  var isEmpty: Bool { tokens.isEmpty }
+
   func isSuppressed(reading: String, surface: String) -> Bool {
     return !suppressed.isEmpty && suppressed.contains(Word(reading: reading, surface: surface))
   }

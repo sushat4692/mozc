@@ -23,6 +23,7 @@ final class MozcLiteInputController: IMKInputController {
   private let converter: Converter
   private let predictor: Predictor
   private let learning: LearningStore
+  private let typoCorrector: TypoCorrector?
   /// The content word committed last in this text field, for learning which
   /// words follow each other.
   private var previousWord: String?
@@ -37,6 +38,8 @@ final class MozcLiteInputController: IMKInputController {
   private var asciiModeEndsAtSpace = false
   private var typed = TypedReading()
   private var reading: String { typed.kana }
+  /// What was really typed, while a correction of it is being converted.
+  private var uncorrected: TypedReading?
   private var segments: [Segment] = []
   private var focusedSegment = 0
   /// True while `segments` holds predictions, which cannot be resized.
@@ -50,6 +53,7 @@ final class MozcLiteInputController: IMKInputController {
     self.converter = engine.converter
     self.predictor = engine.predictor
     self.learning = engine.learning
+    self.typoCorrector = engine.typoCorrector
     super.init(server: server, delegate: delegate, client: inputClient)
     activeClient = inputClient as AnyObject?
   }
@@ -304,7 +308,7 @@ final class MozcLiteInputController: IMKInputController {
       let index = pageStart + digit - 1
       if index < segment.candidates.count {
         segments[focusedSegment].index = index
-        if focusedSegment == segments.count - 1 {
+        if focusedSegment == visibleSegments.last {
           commitSegments(client: sender)
         } else {
           moveFocus(by: 1, client: sender)
@@ -340,12 +344,23 @@ final class MozcLiteInputController: IMKInputController {
 
   // MARK: - Conversion
 
+  /// Indexes of the segments that no selected candidate before them covers.
+  private var visibleSegments: [Int] {
+    var result: [Int] = []
+    var index = 0
+    while index < segments.count {
+      result.append(index)
+      index += 1 + segments[index].selected.covered
+    }
+    return result
+  }
+
   private var convertedText: String {
-    return segments.map(\.selected.surface).joined()
+    return visibleSegments.map { segments[$0].selected.surface }.joined()
   }
 
   private func learnSegments() {
-    for segment in segments {
+    for segment in visibleSegments.map({ segments[$0] }) {
       guard let hint = segment.selected.hint else {
         previousWord = nil
         continue
@@ -373,7 +388,7 @@ final class MozcLiteInputController: IMKInputController {
   private func startConversion(client sender: Any?) {
     flushRomaji()
     typed.moveCursorToEnd()
-    let converted = makeSegments(fixedLengths: [])
+    let converted = makeCorrectedSegments()
     guard !converted.isEmpty else { return }
     segments = converted
     focusedSegment = 0
@@ -404,6 +419,59 @@ final class MozcLiteInputController: IMKInputController {
           Prediction(reading: segment.reading, surface: $0.text, hint: $0.hint, note: $0.note)
         })
     }
+  }
+
+  /// Converts the reading and offers what the user probably meant to type. The
+  /// correction comes first only if the text cannot have been intended.
+  private func makeCorrectedSegments() -> [Segment] {
+    let original = makeSegments(fixedLengths: [])
+    let keys = typed.keys(in: 0..<typed.count, romaji: romaji)
+    guard let correction = typoCorrector?.correct(keys: keys, reading: reading) else {
+      return original
+    }
+    let typedReading = typed
+    typed.removeAll()
+    feed(correction.keys)
+    flushRomaji()
+    let corrected = makeSegments(fixedLengths: [])
+    if correction.isCertain {
+      uncorrected = typedReading
+      return offer(original, in: corrected, isTypoSuggestion: false)
+    }
+    typed = typedReading
+    return offer(corrected, in: original, isTypoSuggestion: true)
+  }
+
+  /// Adds the part of `other` that differs from `segments` as the second
+  /// candidate of the first bunsetsu it replaces.
+  private func offer(
+    _ other: [Segment], in segments: [Segment], isTypoSuggestion: Bool
+  ) -> [Segment] {
+    let shared = min(segments.count, other.count) - 1
+    guard shared >= 0 else { return segments }
+    var start = 0
+    while start < shared && segments[start].reading == other[start].reading { start += 1 }
+    var tail = 0
+    while tail < shared - start
+      && segments[segments.count - 1 - tail].reading == other[other.count - 1 - tail].reading
+    { tail += 1 }
+
+    let surface = other[start..<(other.count - tail)].map(\.selected.surface).joined()
+    let replaced = start..<(segments.count - tail)
+    guard surface != segments[replaced].map(\.selected.surface).joined() else { return segments }
+    // It keeps the reading of its bunsetsu, so that the others stay in place.
+    var candidate = Prediction(
+      reading: segments[start].reading, surface: surface, hint: nil,
+      note: isTypoSuggestion ? "もしかして" : "入力のまま")
+    candidate.isTypoSuggestion = isTypoSuggestion
+    candidate.covered = replaced.count - 1
+    candidate.correctedReading = other[start..<(other.count - tail)].map(\.reading).joined()
+    var result = segments
+    if candidate.covered == 0 {
+      result[start].candidates.removeAll { $0.surface == surface }
+    }
+    result[start].candidates.insert(candidate, at: 1)
+    return result
   }
 
   /// Converts again with the given boundaries, keeping the candidates already
@@ -466,7 +534,9 @@ final class MozcLiteInputController: IMKInputController {
   }
 
   private func moveFocus(by delta: Int, client sender: Any?) {
-    focusedSegment = (focusedSegment + delta + segments.count) % segments.count
+    let visible = visibleSegments
+    let position = visible.firstIndex(of: focusedSegment) ?? 0
+    focusedSegment = visible[(position + delta + visible.count) % visible.count]
     showConversion(client: sender)
   }
 
@@ -478,6 +548,8 @@ final class MozcLiteInputController: IMKInputController {
 
   private func cancelConversion() {
     mode = .composing
+    if let uncorrected = uncorrected { typed = uncorrected }
+    uncorrected = nil
     segments = []
     focusedSegment = 0
     isPredicting = false
@@ -494,12 +566,27 @@ final class MozcLiteInputController: IMKInputController {
   private func showConversion(client sender: Any?) {
     updateMarked(client: sender)
     let segment = segments[focusedSegment]
-    let offset = segments[..<focusedSegment].reduce(0) {
-      $0 + $1.selected.surface.utf16.count
+    let visible = visibleSegments
+    let offset = visible.prefix { $0 < focusedSegment }.reduce(0) {
+      $0 + segments[$1].selected.surface.utf16.count
     }
     candidatePanel.update(
       candidates: segment.candidates, selectedIndex: segment.index,
-      characterIndex: offset, client: sender)
+      characterIndex: offset,
+      context: ConversionContext(
+        parts: visible.map { segments[$0].selected.surface },
+        focusedPart: visible.firstIndex(of: focusedSegment) ?? 0,
+        typoSuggestion: typoSuggestionElsewhere),
+      client: sender)
+  }
+
+  /// A correction in a bunsetsu whose candidates are not shown, so that the user
+  /// does not commit the text without noticing it.
+  private var typoSuggestionElsewhere: String? {
+    return visibleSegments.lazy
+      .filter { $0 != self.focusedSegment && self.segments[$0].index == 0 }
+      .compactMap { self.segments[$0].candidates.first(where: \.isTypoSuggestion)?.surface }
+      .first
   }
 
   // MARK: - Prediction
@@ -513,7 +600,7 @@ final class MozcLiteInputController: IMKInputController {
   private func showSuggestions(client sender: Any?) {
     let predictions = typed.isCursorAtEnd ? predict(isExplicit: false) : []
     candidatePanel.update(
-      candidates: predictions, selectedIndex: nil, characterIndex: 0,
+      candidates: predictions, selectedIndex: nil, characterIndex: 0, context: nil,
       client: sender)
   }
 
@@ -524,7 +611,7 @@ final class MozcLiteInputController: IMKInputController {
     let parts: [String]
     let cursor: Int
     if mode == .converting {
-      parts = segments.map(\.selected.surface)
+      parts = visibleSegments.map { segments[$0].selected.surface }
       cursor = convertedText.utf16.count
     } else {
       let (before, after) = typed.split
@@ -541,8 +628,9 @@ final class MozcLiteInputController: IMKInputController {
     }
     // The focused bunsetsu gets a thick underline.
     let attributed = NSMutableAttributedString()
+    let focusedPart = visibleSegments.firstIndex(of: focusedSegment)
     for (index, part) in parts.enumerated() {
-      let isFocused = mode == .converting && index == focusedSegment
+      let isFocused = mode == .converting && index == focusedPart
       attributed.append(
         NSAttributedString(
           string: part,
@@ -582,6 +670,7 @@ final class MozcLiteInputController: IMKInputController {
     mode = .composing
     asciiMode = false
     typed.removeAll()
+    uncorrected = nil
     _ = romaji.flush()
     segments = []
     focusedSegment = 0
@@ -699,7 +788,7 @@ final class MozcLiteInputController: IMKInputController {
     let word =
       mode == .converting
       ? segments[focusedSegment].selected : Prediction(reading: reading, surface: reading, hint: nil)
-    userDictionary.add(reading: word.reading, surface: word.surface)
+    userDictionary.add(reading: word.correctedReading ?? word.reading, surface: word.surface)
     if mode == .converting {
       refreshConversion()
     } else if let client = activeClient {
