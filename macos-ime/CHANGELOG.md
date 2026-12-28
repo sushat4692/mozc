@@ -1,0 +1,63 @@
+# Changelog
+
+What was changed in MozcLite and why, newest first. Decisions that still apply
+are in `AGENTS.md`.
+
+## 2026-12-28
+
+### Notes for coding agents (`f263cbf`)
+
+- Added `AGENTS.md`, so that work can continue with another agent.
+
+### Typo correction and bunsetsu preview (`8a4cf8c`)
+
+- Space now also finds one wrong, missed, additional or swapped key. The old
+  corrector only knew a few fixed kana mistakes. The on-device LLM of macOS was
+  tried first and rejected as too slow and inaccurate.
+- Corrections carry an orange `もしかして` badge, because a typo is easily
+  committed unnoticed.
+- The candidate window shows how the text is divided into bunsetsu.
+
+### Kanji, variants and homophones (`9d4fd9b`)
+
+- Reviewed which Mozc rewriters were still missing. Added single kanji, glyph
+  variants, English capitalization and explanations of homophones; date, time,
+  calculator and emoticons were turned down.
+- Explanations appear after 0.5 seconds and load in the background, so that they
+  do not slow down conversion.
+
+### User dictionary editor and symbols (`bdf8e53`)
+
+- Added a SwiftUI editor that also imports the text files exported by Mozc.
+- `・・・` and other readings convert to symbols such as `…`, as in Mozc.
+- User words with punctuation, such as `s.`, are found.
+- Fixed: the learning history was lost when the IME restarted while learning was
+  paused.
+
+### Learning (`1885a90`)
+
+- Words chosen over the first candidate are preferred from then on, taking the
+  preceding word into account. The first design also learned accepted candidates
+  and made conversion much worse.
+- The menu can pause learning and clear the history.
+- Fixed: the user dictionary opened in Numbers.
+- Decided against live conversion.
+
+### Candidates, editing and user words (`b307c1c`)
+
+- Added half-width candidates, full-width symbols and Mozc's collocation data.
+- The cursor can move and edit in the middle of the text being typed.
+- User words with a part of speech are conjugated.
+- Added tests for conversion accuracy and key handling.
+
+### ASCII mode ends at Space (`471047c`)
+
+- Shift + letter now covers one word. The mode started with the Eisu key goes on.
+
+### First version (`8a3a285`)
+
+- Lattice conversion, segmenter, candidate filter and key corrector ported from
+  Mozc, running in one Swift process with Mozc's dictionary data.
+- Suggestions while typing, resizing bunsetsu, direct ASCII input and a TSV user
+  dictionary.
+- `/` types `・` and F6-F10 change the kind of characters, as in Mozc.

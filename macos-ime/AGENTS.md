@@ -4,14 +4,16 @@ MozcLite is a lightweight Japanese IME for macOS, written only in Swift. It is
 developed on the `macos-ime` branch of this Mozc fork.
 
 - `README.md` describes the features, architecture, build and installation.
+- `CHANGELOG.md` lists what was changed and why, newest first.
 - This file records decisions, their reasons, and what was tried and rejected.
 
 Keep every change inside `macos-ime/`, so that the rest of the repository can
 follow upstream Mozc. `../src` is only read: it provides the dictionary data and
 the code that MozcLite ports.
 
-Update this file and `README.md` when a piece of work is finished. The repository
-is public: do not write personal details or text that someone really typed.
+When a piece of work is finished, add it to `CHANGELOG.md` and update this file and
+`README.md`. The repository is public: do not write personal details or text that
+someone really typed.
 
 ## Out of scope
 
