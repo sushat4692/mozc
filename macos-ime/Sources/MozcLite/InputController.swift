@@ -1,5 +1,6 @@
 import Cocoa
 import InputMethodKit
+import UniformTypeIdentifiers
 
 @objc(MozcLiteInputController)
 final class MozcLiteInputController: IMKInputController {
@@ -12,6 +13,8 @@ final class MozcLiteInputController: IMKInputController {
   private struct Segment {
     var candidates: [Prediction]
     var index = 0
+    /// The user chose where this bunsetsu ends.
+    var isResized = false
     var selected: Prediction { candidates[index] }
     var reading: String { selected.reading }
   }
@@ -19,6 +22,10 @@ final class MozcLiteInputController: IMKInputController {
   private let romaji: RomajiConverter
   private let converter: Converter
   private let predictor: Predictor
+  private let learning: LearningStore
+  /// The content word committed last in this text field, for learning which
+  /// words follow each other.
+  private var previousWord: String?
   private let userDictionary: UserDictionary
   /// Replaced by tests.
   var candidatePanel: CandidateDisplay = CandidatePanel()
@@ -41,18 +48,21 @@ final class MozcLiteInputController: IMKInputController {
     self.userDictionary = engine.userDictionary
     self.converter = engine.converter
     self.predictor = engine.predictor
+    self.learning = engine.learning
     super.init(server: server, delegate: delegate, client: inputClient)
     activeClient = inputClient as AnyObject?
   }
 
   override func activateServer(_ sender: Any!) {
     activeClient = sender as AnyObject?
+    previousWord = nil
     resetState()
   }
 
   override func deactivateServer(_ sender: Any!) {
     commitComposition(sender)
     resetState()
+    learning.saveIfNeeded()
   }
 
   override func commitComposition(_ sender: Any!) {
@@ -333,9 +343,28 @@ final class MozcLiteInputController: IMKInputController {
     return segments.map(\.selected.surface).joined()
   }
 
-  /// The text on screen, with pending romaji resolved.
+  private func learnSegments() {
+    for segment in segments {
+      guard let hint = segment.selected.hint else {
+        previousWord = nil
+        continue
+      }
+      learning.record(
+        hint, after: previousWord,
+        isCorrection: segment.isResized || (!isPredicting && segment.index > 0))
+      learning.recordWidth(of: segment.selected.surface)
+      // Text typed in letters must not be stored as a preceding word either.
+      previousWord = LearningStore.isLearnable(hint) ? hint.surface : nil
+    }
+  }
+
+  /// The text on screen for committing it, with pending romaji resolved.
   private func takeText() -> String {
-    if mode == .converting { return convertedText }
+    if mode == .converting {
+      learnSegments()
+      return convertedText
+    }
+    previousWord = nil
     flushRomaji()
     return reading
   }
@@ -367,10 +396,11 @@ final class MozcLiteInputController: IMKInputController {
   }
 
   private func makeSegments(fixedLengths: [Int]) -> [Segment] {
-    return converter.convert(reading, fixedLengths: fixedLengths).map { segment in
+    return converter.convert(reading, fixedLengths: fixedLengths, after: previousWord).map {
+      segment in
       Segment(
-        candidates: segment.candidates.map {
-          Prediction(reading: segment.reading, surface: $0)
+        candidates: segment.options.map {
+          Prediction(reading: segment.reading, surface: $0.text, hint: $0.hint)
         })
     }
   }
@@ -382,7 +412,9 @@ final class MozcLiteInputController: IMKInputController {
     guard !converted.isEmpty else { return }
     for (index, old) in segments.enumerated() where index < converted.count {
       guard converted[index].reading == old.reading else { break }
-      converted[index].index = converted[index].candidates.firstIndex(of: old.selected) ?? 0
+      converted[index].index =
+        converted[index].candidates.firstIndex { $0.surface == old.selected.surface } ?? 0
+      converted[index].isResized = old.isResized
     }
     segments = converted
     focusedSegment = min(focusedSegment, converted.count - 1)
@@ -396,6 +428,7 @@ final class MozcLiteInputController: IMKInputController {
     let available = lengths[focusedSegment...].reduce(0, +)
     guard newLength >= 1, newLength <= available else { return }
     reconvert(fixedLengths: lengths[..<focusedSegment] + [newLength], client: sender)
+    segments[focusedSegment].isResized = true
   }
 
   /// F6-F10. While typing, the whole text becomes one segment; during conversion
@@ -419,8 +452,9 @@ final class MozcLiteInputController: IMKInputController {
       reading: segment.reading,
       surface: transliteration.apply(
         reading: segment.reading, typed: typed.keys(in: start..<end, romaji: romaji),
-        current: segment.selected.surface))
-    if let index = segment.candidates.firstIndex(of: result) {
+        current: segment.selected.surface),
+      hint: nil)
+    if let index = segment.candidates.firstIndex(where: { $0.surface == result.surface }) {
       segments[focusedSegment].index = index
     } else {
       segments[focusedSegment].candidates.append(result)
@@ -451,7 +485,7 @@ final class MozcLiteInputController: IMKInputController {
   }
 
   private func commitSegments(client sender: Any?) {
-    let text = convertedText
+    let text = takeText()
     resetState()
     commit(text, client: sender)
   }
@@ -583,12 +617,57 @@ final class MozcLiteInputController: IMKInputController {
     reloadItem.target = self
     menu.addItem(reloadItem)
 
+    menu.addItem(.separator())
+    let pauseItem = NSMenuItem(
+      title: learning.isPaused ? "学習を再開" : "学習を一時停止",
+      action: #selector(toggleLearning(_:)),
+      keyEquivalent: "")
+    pauseItem.target = self
+    menu.addItem(pauseItem)
+
+    let clearItem = NSMenuItem(
+      title: isClearConfirmed ? "もう一度選ぶと学習履歴をすべて消去" : "学習履歴を消去…",
+      action: #selector(clearLearning(_:)),
+      keyEquivalent: "")
+    clearItem.target = self
+    menu.addItem(clearItem)
+
     return menu
+  }
+
+  /// An input method cannot reliably show a dialog, so clearing takes two
+  /// selections within 30 seconds.
+  private static var clearRequested: Date?
+  private var isClearConfirmed: Bool {
+    return Self.clearRequested.map { Date().timeIntervalSince($0) < 30 } ?? false
+  }
+
+  @objc func toggleLearning(_ sender: Any?) {
+    learning.isPaused.toggle()
+  }
+
+  @objc func clearLearning(_ sender: Any?) {
+    if isClearConfirmed {
+      learning.removeAll()
+      previousWord = nil
+      Self.clearRequested = nil
+    } else {
+      Self.clearRequested = Date()
+    }
   }
 
   @objc private func openUserDictionary(_ sender: Any?) {
     userDictionary.ensureFileExists()
-    NSWorkspace.shared.open(userDictionary.fileURL)
+    // The default app for .tsv is often a spreadsheet, which cannot save the
+    // file in place, so use the default text editor.
+    let workspace = NSWorkspace.shared
+    guard let editor = workspace.urlForApplication(toOpen: UTType.plainText) else {
+      workspace.open(userDictionary.fileURL)
+      return
+    }
+    workspace.open(
+      [userDictionary.fileURL], withApplicationAt: editor,
+      configuration: NSWorkspace.OpenConfiguration())
   }
 
   @objc private func reloadUserDictionary(_ sender: Any?) {
@@ -612,7 +691,7 @@ final class MozcLiteInputController: IMKInputController {
     }
     let word =
       mode == .converting
-      ? segments[focusedSegment].selected : Prediction(reading: reading, surface: reading)
+      ? segments[focusedSegment].selected : Prediction(reading: reading, surface: reading, hint: nil)
     userDictionary.add(reading: word.reading, surface: word.surface)
     if mode == .converting {
       refreshConversion()

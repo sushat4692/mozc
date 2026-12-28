@@ -23,6 +23,10 @@ struct PathCandidate {
     nodes.map { $0.isUserWord ? $0.value : Kana.toFullwidthASCII($0.value) }.joined()
   }
 
+  var learnedWord: LearnedWord {
+    return LearnedWord(reading: contentKey, surface: contentValue)
+  }
+
   init(nodes: [LatticeNode], cost: Int, structureCost: Int, dictionary: Dictionary) {
     self.nodes = nodes
     self.cost = cost

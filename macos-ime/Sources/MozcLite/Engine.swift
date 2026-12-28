@@ -5,14 +5,17 @@ final class Engine {
   /// Replaced by tests.
   static var shared = Engine(
     resources: Bundle.main.resourceURL ?? URL(fileURLWithPath: "/dev/null"),
-    userDictionaryURL: UserDictionary.defaultFileURL)
+    userDictionaryURL: UserDictionary.defaultFileURL,
+    learningURL: LearningStore.defaultFileURL)
 
   let romajiTableURL: URL
   let userDictionary: UserDictionary
+  let learning: LearningStore
   let converter: Converter
   let predictor: Predictor
 
-  init(resources: URL, userDictionaryURL: URL) {
+  init(resources: URL, userDictionaryURL: URL, learningURL: URL) {
+    learning = LearningStore(fileURL: learningURL)
     romajiTableURL = resources.appendingPathComponent("romanji-hiragana.tsv")
     userDictionary = UserDictionary(
       fileURL: userDictionaryURL,
@@ -21,7 +24,8 @@ final class Engine {
       dictionary: Dictionary(url: resources.appendingPathComponent("dictionary.mzd")),
       userDictionary: userDictionary,
       collocations: CollocationRewriter(
-        url: resources.appendingPathComponent("collocation.txt")))
+        url: resources.appendingPathComponent("collocation.txt")),
+      learning: learning)
     predictor = Predictor(converter: converter)
   }
 }

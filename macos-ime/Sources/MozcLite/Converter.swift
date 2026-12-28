@@ -1,9 +1,16 @@
 import Foundation
 
+struct ConversionCandidate {
+  let text: String
+  let hint: LearnedWord
+}
+
 /// A bunsetsu and its conversion candidates.
 struct ConversionSegment {
   let reading: String
-  let candidates: [String]
+  let options: [ConversionCandidate]
+
+  var candidates: [String] { options.map(\.text) }
 }
 
 /// Kana-kanji converter ported from Mozc's ImmutableConverter: builds a word
@@ -13,6 +20,7 @@ final class Converter {
   let dictionary: Dictionary?
   let userDictionary: UserDictionary?
   private let collocations: CollocationRewriter?
+  let learning: LearningStore?
 
   private static let maxKeyScalars = 24
   private static let maxCandidates = 200
@@ -24,8 +32,9 @@ final class Converter {
 
   init(
     dictionary: Dictionary?, userDictionary: UserDictionary? = nil,
-    collocations: CollocationRewriter? = nil
+    collocations: CollocationRewriter? = nil, learning: LearningStore? = nil
   ) {
+    self.learning = learning
     self.collocations = collocations
     self.dictionary = dictionary
     self.userDictionary = userDictionary
@@ -35,11 +44,14 @@ final class Converter {
   ///
   /// `fixedLengths` are the lengths (in Unicode scalars) of the leading
   /// segments whose boundaries the user chose. The rest is split automatically.
-  func convert(_ reading: String, fixedLengths: [Int] = []) -> [ConversionSegment] {
+  /// `previous` is the content word committed just before.
+  func convert(
+    _ reading: String, fixedLengths: [Int] = [], after previous: String? = nil
+  ) -> [ConversionSegment] {
     let scalars = Array(reading.unicodeScalars)
     guard !scalars.isEmpty else { return [] }
     guard let dictionary = dictionary else {
-      return [ConversionSegment(reading: reading, candidates: kanaCandidates(reading))]
+      return [ConversionSegment(reading: reading, options: kanaCandidates(reading))]
     }
 
     // Scalar offsets where user-specified segments end.
@@ -76,8 +88,9 @@ final class Converter {
       current = next
     }
     collocations?.rewrite(&paths, dictionary: dictionary)
+    applyLearning(&paths, after: previous)
     return zip(readings, paths).map {
-      ConversionSegment(reading: $0, candidates: finalize($1, reading: $0))
+      ConversionSegment(reading: $0, options: finalize($1, reading: $0))
     }
   }
 
@@ -99,27 +112,67 @@ final class Converter {
     return String(result)
   }
 
-  private func kanaCandidates(_ reading: String) -> [String] {
+  /// Moves the preferred candidate of each bunsetsu to the top. Only the
+  /// content word may differ from the current one.
+  private func applyLearning(_ segments: inout [[PathCandidate]], after previous: String?) {
+    guard let learning = learning else { return }
+    var previous = previous
+    for index in segments.indices {
+      guard let top = segments[index].first else {
+        previous = nil
+        continue
+      }
+      var best: (index: Int, score: Double) = (0, 0)
+      for (candidateIndex, candidate) in segments[index].enumerated()
+      where candidate.functionalKey == top.functionalKey
+        && candidate.functionalValue == top.functionalValue
+      {
+        let score = learning.preference(
+          reading: candidate.contentKey, surface: candidate.contentValue, after: previous)
+        if score > best.score { best = (candidateIndex, score) }
+      }
+      if best.index > 0 {
+        segments[index].insert(segments[index].remove(at: best.index), at: 0)
+      }
+      previous = segments[index][0].contentValue
+    }
+  }
+
+  private func widthVariants(_ text: String) -> [String] {
+    return learning?.widthVariants(text) ?? Kana.widthVariants(text)
+  }
+
+  private func kanaCandidates(_ reading: String) -> [ConversionCandidate] {
     let text = Kana.toFullwidthASCII(reading)
     let katakana = Kana.toKatakana(text)
-    return Kana.widthVariants(text) + (text == katakana ? [] : [katakana])
+    return (widthVariants(text) + (text == katakana ? [] : [katakana])).map {
+      let word = LearnedWord(reading: reading, surface: $0, isCustom: true)
+      return ConversionCandidate(text: $0, hint: word)
+    }
   }
 
   /// Deduplicates by displayed text and adds Mozc's kana fallbacks
   /// (ImmutableConverter::InsertDummyCandidates).
-  private func finalize(_ paths: [PathCandidate], reading: String) -> [String] {
-    var seen: Set<String> = []
-    var result = paths.flatMap {
-      $0.nodes.contains(where: \.isUserWord) ? [$0.text] : Kana.widthVariants($0.text)
+  private func finalize(_ paths: [PathCandidate], reading: String) -> [ConversionCandidate] {
+    var result = paths.flatMap { path -> [ConversionCandidate] in
+      let isUserText = path.nodes.contains(where: \.isUserWord)
+      return (isUserText ? [path.text] : widthVariants(path.text)).map {
+        ConversionCandidate(text: $0, hint: path.learnedWord)
+      }
     }
     if let top = paths.first, !top.functionalKey.isEmpty,
       ScriptType.of(top.contentKey) == .hiragana
     {
+      let katakana = Kana.toKatakana(top.contentKey)
+      let word = LearnedWord(reading: top.contentKey, surface: katakana, isCustom: true)
       result.append(
-        Kana.toFullwidthASCII(Kana.toKatakana(top.contentKey) + top.functionalValue))
+        ConversionCandidate(
+          text: Kana.toFullwidthASCII(katakana + top.functionalValue),
+          hint: word))
     }
     result += kanaCandidates(reading)
-    return result.filter { !$0.isEmpty && seen.insert($0).inserted }
+    var seen: Set<String> = []
+    return result.filter { !$0.text.isEmpty && seen.insert($0.text).inserted }
   }
 
   private func transitionCost(rid: UInt16, lid: UInt16) -> Int {
@@ -207,9 +260,46 @@ final class Converter {
       }
 
       addCharacterTypeNodes(scalars, at: begin) { add($0, $1, $2, $3, $4, $5, isUserWord: $6) }
+      if learning != nil {
+        for end in (begin + 1)...maxEnd {
+          applyLearnedWords(
+            lattice, begin: begin, end: end, reading: key(begin, end), fixedEnds: fixedEnds)
+        }
+      }
     }
     lattice.viterbi(transition: transitionCost)
     return lattice
+  }
+
+  private func isContent(_ node: LatticeNode) -> Bool {
+    return dictionary?.hasPosFlag(node.lid, .functional) != true
+  }
+
+  /// Makes corrected words cheaper than every other word with the same reading.
+  /// The discount is relative to the cheapest one, so that a rare word does not
+  /// distort the rest of the sentence.
+  private func applyLearnedWords(
+    _ lattice: Lattice, begin: Int, end: Int, reading: String, fixedEnds: [Int]
+  ) {
+    guard let learned = learning?.correctedWords(reading: reading), !learned.isEmpty,
+      !fixedEnds.contains(where: { begin < $0 && $0 < end })
+    else { return }
+    let rivals = lattice.beginNodes[begin].filter { $0.end == end && isContent($0) }
+    let base = min(rivals.map(\.wcost).min() ?? Int.max, 5000)
+    for (word, bonus) in learned {
+      let nodes = rivals.filter { $0.value == word.surface }
+      for node in nodes {
+        node.wcost = min(node.wcost, base - bonus)
+      }
+      if nodes.isEmpty && word.isCustom
+        && userDictionary?.isSuppressed(reading: reading, surface: word.surface) != true
+      {
+        lattice.insert(
+          LatticeNode(
+            begin: begin, end: end, key: reading, value: word.surface, lid: Self.unknownId,
+            rid: Self.unknownId, wcost: base - bonus))
+      }
+    }
   }
 
   /// ImmutableConverter::AddCharacterTypeBasedNodes

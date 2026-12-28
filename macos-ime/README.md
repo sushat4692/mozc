@@ -34,6 +34,7 @@ macos-ime/
       KeyCorrector.swift      # corrects typing mistakes in the reading
       Predictor.swift         # suggestions while typing
       TypedReading.swift      # typed kana, their keys and the cursor
+      LearningStore.swift     # learns the words the user chooses
       Engine.swift            # data shared by all input controllers
       Transliteration.swift   # F6-F10
       ScriptType.swift        # character classes
@@ -108,6 +109,22 @@ opens the full list. Input history is not recorded or learned.
   - ユーザー辞書を開く
   - 現在の候補を単語登録
   - ユーザー辞書を再読み込み
+
+### Learning
+
+- Choosing another candidate, or moving a bunsetsu boundary, makes that word
+  preferred from then on. Accepting the first candidate does not change how
+  other sentences are converted.
+- The preceding word is taken into account, so `ひく` can become `引く` after
+  `風邪` and `弾く` after `ピアノ`. The width of digits, letters and symbols is
+  remembered as well.
+- File: `~/Library/Application Support/MozcLite/learning.tsv`, plain text that
+  only your account can read. It holds each converted word with its reading and
+  preceding word, a score and the date. Whole sentences, app names, digits and
+  text typed in letters are not stored. Nothing is sent anywhere.
+- Entries unused for 180 days are dropped, and at most 20,000 are kept.
+- The input menu can pause learning and clear the history (choose it twice
+  within 30 seconds).
 
 ### Shift + letter
 

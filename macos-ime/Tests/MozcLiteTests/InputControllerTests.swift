@@ -47,9 +47,12 @@ final class InputControllerTests: XCTestCase {
     "F5": 96, "F6": 97, "F7": 98, "F8": 100, "F9": 101, "F10": 109,
   ]
 
-  override class func setUp() {
+  /// Every test starts without learned words.
+  override func setUp() {
     Engine.shared = TestData.engine()
   }
+
+  private var keepsLearning = false
 
   /// `keys` are separated by spaces: names from `keyCodes`, or text to type.
   /// "S-" adds Shift and BLUR leaves the text field. `cursor` is checked when
@@ -58,6 +61,7 @@ final class InputControllerTests: XCTestCase {
     _ keys: String, out: String, marked: String = "", cursor: Int? = nil,
     line: UInt = #line
   ) {
+    if !keepsLearning { Engine.shared.learning.removeAll() }
     let client = Client()
     let controller = MozcLiteInputController(server: nil, delegate: nil, client: nil)!
     controller.candidatePanel = Panel()
@@ -166,5 +170,53 @@ final class InputControllerTests: XCTestCase {
     type("kyaku L L na F10 RET", out: "kinaxyaku".replacingOccurrences(of: "xya", with: "lya"))
     type("kyaku L L R R F10 RET", out: "kyaku")
     type("kyouhaiitenki L L SP ESC", out: "", marked: "きょうはいいてんき", cursor: 9)
+  }
+
+  func testLearning() {
+    keepsLearning = true
+    type("kisha SP SP RET", out: Engine.shared.converter.candidates("きしゃ")[1])
+    let learned = Engine.shared.converter.top("きしゃ")
+    type("kisha SP RET", out: learned)
+    type("kisha SP SP BLUR", out: Engine.shared.converter.candidates("きしゃ")[1])
+    XCTAssertNotEqual(Engine.shared.converter.top("きしゃ"), learned)
+    type("gakkou F10 RET", out: "gakkou")
+    XCTAssertEqual(Engine.shared.converter.top("がっこう"), "学校")
+  }
+
+  func testClearingTakesTwoSelections() {
+    keepsLearning = true
+    type("kisha SP SP RET", out: Engine.shared.converter.candidates("きしゃ")[1])
+    let learned = Engine.shared.converter.top("きしゃ")
+    let controller = MozcLiteInputController(server: nil, delegate: nil, client: nil)!
+    controller.clearLearning(nil)
+    XCTAssertEqual(Engine.shared.converter.top("きしゃ"), learned)
+    controller.clearLearning(nil)
+    XCTAssertNotEqual(Engine.shared.converter.top("きしゃ"), learned)
+  }
+
+  /// What the README promises not to store.
+  func testStoresNoSentencesOrTypedLetters() throws {
+    keepsLearning = true
+    let url = TestData.resources.appendingPathComponent("learning-\(UUID()).tsv")
+    let user = TestData.resources.appendingPathComponent("user-\(UUID()).tsv")
+    Engine.shared = Engine(
+      resources: TestData.resources, userDictionaryURL: user, learningURL: url)
+    let sentence = Engine.shared.converter.convertWhole("きょうはいいてんきです", limit: 1)[0].text
+    type("kyouhaiitenkidesu TAB RET", out: sentence)
+    let secret = Engine.shared.converter.top("hunter")
+    type("S-H unter RET", out: "Hunter")
+    type("kisha SP SP RET", out: Engine.shared.converter.candidates("きしゃ")[1])
+    Engine.shared.learning.record(
+      LearnedWord(reading: String(repeating: "あ", count: 21), surface: "長文"), after: nil,
+      isCorrection: true)
+    Engine.shared.learning.saveIfNeeded()
+    Engine.shared.learning.waitForWrites()
+    let text = try String(contentsOf: url, encoding: .utf8)
+    XCTAssertTrue(text.contains("きしゃ"))
+    for forbidden in [sentence, "きょうはいいてんきです", secret, "unter", "長文"] {
+      XCTAssertFalse(text.contains(forbidden), forbidden)
+    }
+    XCTAssertFalse(
+      LearningStore.isLearnable(LearnedWord(reading: "secret", surface: "secret")))
   }
 }

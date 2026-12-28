@@ -1,8 +1,23 @@
 import Foundation
 
-struct Prediction: Equatable {
+/// A candidate for some reading, which may be longer than what was typed.
+struct Prediction {
   let reading: String
   let surface: String
+  /// Nil when choosing the candidate should not be learned.
+  var hint: LearnedWord?
+
+  init(reading: String, surface: String, hint: LearnedWord?) {
+    self.reading = reading
+    self.surface = surface
+    self.hint = hint
+  }
+
+  /// A predicted word or phrase, learned as a unit.
+  init(reading: String, surface: String) {
+    let word = LearnedWord(reading: reading, surface: surface, isCustom: true)
+    self.init(reading: reading, surface: surface, hint: word)
+  }
 }
 
 /// Suggestions while typing, following Mozc's DictionaryPredictor for desktop:
@@ -35,7 +50,9 @@ final class Predictor {
     // Convert the whole text, unless that would drop unfinished romaji.
     let whole = pending.isEmpty ? reading : (pending.allSatisfy { $0 == "n" } ? reading + "ん" : "")
     for result in converter.convertWhole(whole, limit: isExplicit ? 10 : 1) {
-      scored.append((Prediction(reading: whole, surface: result.text), result.cost))
+      // This can be a whole sentence, which must not be stored.
+      scored.append(
+        (Prediction(reading: whole, surface: result.text, hint: nil), result.cost))
     }
 
     let length = reading.unicodeScalars.count
@@ -86,9 +103,17 @@ final class Predictor {
       where converter.userDictionary?.isSuppressed(
         reading: entry.reading, surface: entry.surface) != true
       {
-        for surface in Kana.widthVariants(Kana.toFullwidthASCII(entry.surface)) {
-          results.append((Prediction(reading: entry.reading, surface: surface), entry.score))
+        let text = Kana.toFullwidthASCII(entry.surface)
+        let bonus =
+          converter.learning?.bonus(reading: entry.reading, surface: entry.surface) ?? 0
+        for surface in converter.learning?.widthVariants(text) ?? Kana.widthVariants(text) {
+          results.append(
+            (Prediction(reading: entry.reading, surface: surface), entry.score - bonus))
         }
+      }
+      for word in converter.learning?.customWords(prefix: prefix) ?? [] {
+        let bonus = converter.learning?.bonus(reading: word.reading, surface: word.surface) ?? 0
+        results.append((Prediction(reading: word.reading, surface: word.surface), 5000 - bonus))
       }
     }
     return results

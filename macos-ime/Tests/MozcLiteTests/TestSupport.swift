@@ -29,7 +29,8 @@ enum TestData {
   static func engine(userDictionary: String = "") -> Engine {
     let url = resources.appendingPathComponent("user-\(UUID()).tsv")
     try! userDictionary.write(to: url, atomically: true, encoding: .utf8)
-    return Engine(resources: resources, userDictionaryURL: url)
+    return Engine(resources: resources, userDictionaryURL: url,
+      learningURL: resources.appendingPathComponent("learning-\(UUID()).tsv"))
   }
 }
 
