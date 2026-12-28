@@ -86,4 +86,43 @@ final class ConverterTests: XCTestCase {
     XCTAssertEqual(suggest("ありが", "t", ["た", "ち", "つ", "て", "と"]).first, "ありがとう")
     XCTAssertLessThanOrEqual(suggest("にほん").count, 3)
   }
+
+  func testSymbols() {
+    func position(_ symbol: String, _ reading: String) -> Int {
+      let segments = converter.convert(reading)
+      XCTAssertEqual(segments.count, 1, reading)
+      return segments[0].candidates.firstIndex(of: symbol) ?? Int.max
+    }
+    // On the first page of the candidate window.
+    XCTAssertLessThan(position("…", "・・・"), 9)
+    XCTAssertLessThan(position("…", "。。。"), 9)
+    XCTAssertLessThan(position("→", "ー＞"), 9)
+    XCTAssertLessThan(position("→", "やじるし"), 9)
+    XCTAssertLessThan(position("※", "こめ"), 20)
+    XCTAssertLessThan(position("…", "さんてんりーだー"), 9)
+    // Words keep their place.
+    let plain = Converter(
+      dictionary: Dictionary(url: TestData.resources.appendingPathComponent("dictionary.mzd")))
+    for reading in ["こめ", "ほし", "てん", "みぎ"] {
+      XCTAssertEqual(
+        converter.candidates(reading).prefix(2), plain.candidates(reading).prefix(2))
+    }
+    XCTAssertNil(converter.convert("こめ")[0].options.first { $0.text == "※" }!.hint)
+    let segments = converter.convert("そうですね・・・")
+    XCTAssertEqual(segments.map(\.reading), ["そうですね", "・・・"])
+    XCTAssertEqual(Array(segments[1].candidates.prefix(2)), ["・・・", "…"])
+    XCTAssertEqual(converter.top("えっ！？ほんと。。。"), plain.top("えっ！？ほんと。。。"))
+  }
+
+  func testUserWordsWithPunctuation() {
+    let engine = TestData.engine(
+      userDictionary: "s.\tMAIL\nーー\t-----\n[a]\tBOX\nあ。い\tDOT\nい.\t胃\t抑制単語\n")
+    XCTAssertEqual(engine.converter.top("s。"), "MAIL")
+    XCTAssertEqual(engine.converter.top("s."), "MAIL")
+    XCTAssertEqual(engine.converter.top("ーー"), "-----")
+    XCTAssertEqual(engine.converter.top("「a」"), "BOX")
+    XCTAssertEqual(engine.userDictionary.predict(prefix: "あ.").map(\.surface), ["DOT"])
+    XCTAssertTrue(engine.userDictionary.isSuppressed(reading: "い。", surface: "胃"))
+    XCTAssertEqual(engine.converter.top("こーひー"), "コーヒー")
+  }
 }

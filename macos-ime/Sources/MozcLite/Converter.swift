@@ -2,7 +2,8 @@ import Foundation
 
 struct ConversionCandidate {
   let text: String
-  let hint: LearnedWord
+  /// Nil when choosing the candidate should not be learned.
+  let hint: LearnedWord?
 }
 
 /// A bunsetsu and its conversion candidates.
@@ -20,6 +21,7 @@ final class Converter {
   let dictionary: Dictionary?
   let userDictionary: UserDictionary?
   private let collocations: CollocationRewriter?
+  private let symbols: SymbolTable?
   let learning: LearningStore?
 
   private static let maxKeyScalars = 24
@@ -32,8 +34,10 @@ final class Converter {
 
   init(
     dictionary: Dictionary?, userDictionary: UserDictionary? = nil,
-    collocations: CollocationRewriter? = nil, learning: LearningStore? = nil
+    collocations: CollocationRewriter? = nil, symbols: SymbolTable? = nil,
+    learning: LearningStore? = nil
   ) {
+    self.symbols = symbols
     self.learning = learning
     self.collocations = collocations
     self.dictionary = dictionary
@@ -87,10 +91,43 @@ final class Converter {
       }
       current = next
     }
+    // Text such as "->" is one symbol, not several bunsetsu.
+    if paths.count > 1 && fixedLengths.isEmpty && symbols?.contains(reading) == true {
+      return convert(reading, fixedLengths: [scalars.count], after: previous)
+    }
+    if fixedLengths.isEmpty { joinSymbols(&readings, &paths) }
     collocations?.rewrite(&paths, dictionary: dictionary)
     applyLearning(&paths, after: previous)
     return zip(readings, paths).map {
-      ConversionSegment(reading: $0, options: finalize($1, reading: $0))
+      ConversionSegment(
+        reading: $0, options: finalize($1, reading: $0, isWholeInput: readings.count == 1))
+    }
+  }
+
+  /// Makes one bunsetsu of repeated symbols, which the segmenter separates, so
+  /// that the "・・・" of "そうですね・・・" can become "…".
+  private func joinSymbols(_ readings: inout [String], _ paths: inout [[PathCandidate]]) {
+    guard let symbols = symbols, let dictionary = dictionary else { return }
+    var begin = 0
+    while begin < readings.count {
+      let run = readings[begin...].prefix(while: ScriptType.isSymbols)
+      for end in stride(from: run.endIndex, to: begin + 1, by: -1) {
+        let joined = readings[begin..<end].joined()
+        let tops = paths[begin..<end].compactMap(\.first)
+        guard symbols.contains(joined), tops.count == end - begin else { continue }
+        readings.replaceSubrange(begin..<end, with: [joined])
+        paths.replaceSubrange(
+          begin..<end,
+          with: [
+            [
+              PathCandidate(
+                nodes: tops.flatMap(\.nodes), cost: tops.map(\.cost).reduce(0, +),
+                structureCost: tops.map(\.structureCost).reduce(0, +), dictionary: dictionary)
+            ]
+          ])
+        break
+      }
+      begin += 1
     }
   }
 
@@ -153,7 +190,9 @@ final class Converter {
 
   /// Deduplicates by displayed text and adds Mozc's kana fallbacks
   /// (ImmutableConverter::InsertDummyCandidates).
-  private func finalize(_ paths: [PathCandidate], reading: String) -> [ConversionCandidate] {
+  private func finalize(
+    _ paths: [PathCandidate], reading: String, isWholeInput: Bool
+  ) -> [ConversionCandidate] {
     var result = paths.flatMap { path -> [ConversionCandidate] in
       let isUserText = path.nodes.contains(where: \.isUserWord)
       return (isUserText ? [path.text] : widthVariants(path.text)).map {
@@ -172,7 +211,42 @@ final class Converter {
     }
     result += kanaCandidates(reading)
     var seen: Set<String> = []
-    return result.filter { !$0.text.isEmpty && seen.insert($0.text).inserted }
+    result = result.filter { !$0.text.isEmpty && seen.insert($0.text).inserted }
+
+    // A symbol chosen for a word like "ほし" is not learned: it must not replace
+    // the word in sentences.
+    symbols?.insert(into: &result, reading: reading, text: \.text) {
+      ConversionCandidate(text: $0, hint: nil)
+    }
+    let key = Kana.toHalfwidthASCII(reading)
+    seen = []
+    result = result.filter {
+      userDictionary?.isSuppressed(reading: key, surface: $0.text) != true
+        && seen.insert($0.text).inserted
+    }
+    guard ScriptType.isSymbols(key) else { return result }
+    // Replacing every "・" of a sentence because of one choice would be too much.
+    let canReorder = isWholeInput || key.unicodeScalars.count > 1
+    return symbolCandidates(result, reading: key, learnedFirst: canReorder)
+  }
+
+  /// Candidates for a reading like "・・・", optionally with the one chosen
+  /// last on top.
+  private func symbolCandidates(
+    _ candidates: [ConversionCandidate], reading: String, learnedFirst: Bool
+  ) -> [ConversionCandidate] {
+    var result = candidates.map {
+      ConversionCandidate(
+        text: $0.text, hint: LearnedWord(reading: reading, surface: $0.text, isCustom: true))
+    }
+    guard learnedFirst else { return result }
+    let scores = result.map {
+      learning?.preference(reading: reading, surface: $0.text, after: nil) ?? 0
+    }
+    if let best = scores.max(), best > 0, let index = scores.firstIndex(of: best) {
+      result.insert(result.remove(at: index), at: 0)
+    }
+    return result
   }
 
   private func transitionCost(rid: UInt16, lid: UInt16) -> Int {

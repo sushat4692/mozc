@@ -50,6 +50,14 @@ enum ScriptType {
     return current ?? .unknown
   }
 
+  /// Whether `text` has only punctuation and other symbols, such as "・・・".
+  static func isSymbols(_ text: String) -> Bool {
+    return !text.isEmpty
+      && text.unicodeScalars.allSatisfy {
+        $0 == "・" || $0 == "ー" || (of($0) == .unknown && !$0.properties.isWhitespace)
+      }
+  }
+
   /// Port of Util::IsEnglishTransliteration.
   static func isEnglishTransliteration(_ text: String) -> Bool {
     return text.utf8.allSatisfy {

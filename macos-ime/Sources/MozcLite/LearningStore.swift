@@ -1,7 +1,7 @@
 import Foundation
 
-/// A word the user committed. Only kana readings are ever learned, so numbers
-/// and alphabetic text are not stored.
+/// A word the user committed. Only readings in kana or symbols are ever learned,
+/// so numbers and alphabetic text are not stored.
 struct LearnedWord: Hashable {
   let reading: String
   let surface: String
@@ -67,9 +67,16 @@ final class LearningStore {
   private var pendingSave: DispatchWorkItem?
 
   /// While paused nothing is recorded; what was learned stays in use.
-  var isPaused = false {
-    didSet { if isPaused != oldValue { save() } }
+  var isPaused: Bool {
+    get { return paused }
+    set {
+      guard newValue != paused else { return }
+      paused = newValue
+      save()
+    }
   }
+  /// Set directly while loading, which must not write the half-read file back.
+  private var paused = false
 
   init(fileURL: URL, now: @escaping () -> Date = Date.init) {
     self.fileURL = fileURL
@@ -128,12 +135,13 @@ final class LearningStore {
       isCorrected: isCorrection || entries[word.surface]?.isCorrected == true)
   }
 
-  /// Kana words only, and nothing long enough to be a sentence.
+  /// Words typed in kana or symbols only, and nothing long enough to be a sentence.
   static func isLearnable(_ word: LearnedWord) -> Bool {
     return (1...maxReadingLength).contains(word.reading.unicodeScalars.count)
-      && word.reading.unicodeScalars.allSatisfy {
-        ScriptType.of($0) == .hiragana || $0 == "ー"
-      }
+      && (ScriptType.isSymbols(word.reading)
+        || word.reading.unicodeScalars.allSatisfy {
+          ScriptType.of($0) == .hiragana || $0 == "ー"
+        })
       && isStorable(word.surface)
   }
 
@@ -242,7 +250,7 @@ final class LearningStore {
       case "halfwidth" where columns.count == 2:
         if let group = CharacterGroup(rawValue: columns[1]) { halfwidthGroups.insert(group) }
       case "paused":
-        isPaused = true
+        paused = true
       default:
         break
       }

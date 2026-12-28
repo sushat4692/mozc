@@ -19,6 +19,8 @@ enum TestData {
       imeDirectory.appendingPathComponent("build/user_pos.tsv"),
       imeDirectory.appendingPathComponent("Resources/romanji-hiragana.tsv"),
       dictionaryDirectory.appendingPathComponent("collocation.txt"),
+      dictionaryDirectory.appendingPathComponent("../symbol/symbol.tsv").standardized,
+      dictionaryDirectory.appendingPathComponent("../symbol/ordering_rule.txt").standardized,
     ] {
       try! fm.createSymbolicLink(
         at: folder.appendingPathComponent(source.lastPathComponent), withDestinationURL: source)

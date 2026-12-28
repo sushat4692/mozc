@@ -37,9 +37,15 @@ macos-ime/
       LearningStore.swift     # learns the words the user chooses
       Engine.swift            # data shared by all input controllers
       Transliteration.swift   # F6-F10
+      SymbolTable.swift       # symbols by reading
       ScriptType.swift        # character classes
       UserDictionary.swift    # TSV user dictionary (~/Library/Application Support/MozcLite)
       Dictionary.swift        # mmap-backed dictionary, connection matrix, POS flags, segmenter (MZD4)
+    MozcLiteDictionary/       # user dictionary editor (SwiftUI, separate app)
+      DictionaryApp.swift
+      DictionaryView.swift    # word table and form
+      WordImport.swift        # reads files exported by Mozc
+      WordList.swift          # reads and writes the TSV, keeping comments
     mozc-dict/
       main.swift              # compiles mozc dictionary_oss to MZD4
   scripts/
@@ -76,12 +82,14 @@ binary-searches readings.
   the next candidate
 - moves phrases listed in `collocation.txt` to the top
 - offers hiragana/katakana fallbacks at the end
+- offers symbols for readings such as `・・・` (`…`), `ー＞` (`→`) or `こめ` (`※`),
+  ported from `symbol_rewriter.cc`
 
 ### Prediction
 
 While typing, up to 3 suggestions are shown: the conversion of the text so far
 and, from 3 characters on, dictionary words that start with it. Tab or Down
-opens the full list. Input history is not recorded or learned.
+opens the full list.
 
 ### Typo assistance
 
@@ -102,11 +110,15 @@ opens the full list. Input history is not recorded or learned.
 - Parts of speech use Mozc's names, e.g. `動詞ラ行五段`, `形容詞` or `人名`. Verbs
   and adjectives are conjugated (`ぐぐる ググる 動詞ラ行五段` also converts
   `ぐぐった`). `抑制単語` hides a word and `サジェストのみ` only suggests it.
+- Punctuation matches in both forms: `s.` is found by typing `s.`, which shows as
+  `s。`.
 - Words without a part of speech are nouns that win over other candidates.
 - Reloaded automatically when the file changes, and user words are prioritized
   in conversion.
 - Available from the input-source menu:
-  - ユーザー辞書を開く
+  - ユーザー辞書を編集… (a window to search, add, edit and delete words)
+    - 読み込む imports a dictionary exported by Mozc or Google Japanese Input
+      (`.txt`). It shows what will be added first, and skips registered words.
   - 現在の候補を単語登録
   - ユーザー辞書を再読み込み
 

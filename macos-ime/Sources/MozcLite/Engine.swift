@@ -25,6 +25,9 @@ final class Engine {
       userDictionary: userDictionary,
       collocations: CollocationRewriter(
         url: resources.appendingPathComponent("collocation.txt")),
+      symbols: SymbolTable(
+        url: resources.appendingPathComponent("symbol.tsv"),
+        orderURL: resources.appendingPathComponent("ordering_rule.txt")),
       learning: learning)
     predictor = Predictor(converter: converter)
   }

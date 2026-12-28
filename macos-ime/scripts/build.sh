@@ -45,6 +45,15 @@ cp -R "${IME_DIR}/Resources/Japanese.lproj" "${CONTENTS}/Resources/"
 cp "${DICT_OUT}" "${CONTENTS}/Resources/dictionary.mzd"
 cp "${BUILD_DIR}/user_pos.tsv" "${CONTENTS}/Resources/"
 cp "${DICT_SRC}/collocation.txt" "${CONTENTS}/Resources/"
+cp "${REPO_ROOT}/src/data/symbol/"{symbol.tsv,ordering_rule.txt} "${CONTENTS}/Resources/"
+
+# The user dictionary editor, opened from the input menu.
+EDITOR_APP="${CONTENTS}/Helpers/MozcLiteDictionary.app"
+mkdir -p "${EDITOR_APP}/Contents/MacOS" "${EDITOR_APP}/Contents/Resources"
+cp "${BIN_DIR}/MozcLiteDictionary" "${EDITOR_APP}/Contents/MacOS/"
+cp "${IME_DIR}/Resources/Dictionary/Info.plist" "${EDITOR_APP}/Contents/"
+cp "${IME_DIR}/Resources/product_icon.icns" "${BUILD_DIR}/user_pos.tsv" \
+  "${EDITOR_APP}/Contents/Resources/"
 
 # InputMethodKit / LaunchServices expects a signed bundle (ad-hoc is enough
 # for local development), with Info.plist bound into the signature.

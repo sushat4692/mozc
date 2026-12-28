@@ -32,7 +32,7 @@ final class LearningTests: XCTestCase {
       guard let choice = segment.candidates.firstIndex(of: text) else {
         return XCTFail("\(text) is not in \(segment.candidates)", line: line)
       }
-      let hint = segment.options[choice].hint
+      let hint = segment.options[choice].hint!
       converter.learning!.record(
         hint, after: previous, isCorrection: choice > 0 || index < lengths.count)
       converter.learning!.recordWidth(of: text)
@@ -127,6 +127,39 @@ final class LearningTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
   }
 
+  func testLoadingWhilePausedKeepsHistory() throws {
+    let store = makeStore()
+    commit(makeConverter(store), "きしゃ", ["汽車"])
+    store.isPaused = true
+    store.waitForWrites()
+    let saved = try String(contentsOf: url, encoding: .utf8)
+    for _ in 0..<2 {
+      let reloaded = makeStore()
+      reloaded.waitForWrites()
+      XCTAssertTrue(reloaded.isPaused)
+      XCTAssertEqual(makeConverter(reloaded).top("きしゃ"), "汽車")
+      XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), saved)
+    }
+  }
+
+  func testLearnsSymbols() {
+    let store = makeStore()
+    let converter = Converter(
+      dictionary: Dictionary(url: TestData.resources.appendingPathComponent("dictionary.mzd")),
+      symbols: SymbolTable(
+        url: TestData.resources.appendingPathComponent("symbol.tsv"),
+        orderURL: TestData.resources.appendingPathComponent("ordering_rule.txt")),
+      learning: store)
+    commit(converter, "・・・", ["…"])
+    XCTAssertEqual(converter.top("・・・"), "…")
+    XCTAssertEqual(converter.top("そうですね・・・"), "そうですね…")
+    commit(converter, "ー＞", ["→"])
+    XCTAssertEqual(converter.top("ー＞"), "→")
+    commit(converter, "・", ["／"])
+    XCTAssertEqual(converter.top("・"), "／")
+    XCTAssertEqual(converter.top("あ・い").contains("／"), false)
+  }
+
   func testLimit() throws {
     let store = makeStore()
     let digits = Array("あいうえおかきくけこ")
@@ -168,7 +201,7 @@ final class LearningTests: XCTestCase {
     for reading in readings {
       var previous: String?
       for segment in converter.convert(reading, after: nil) {
-        let word = segment.options[0].hint
+        let word = segment.options[0].hint!
         converter.learning!.record(word, after: previous, isCorrection: false)
         previous = word.surface
       }
@@ -187,7 +220,7 @@ final class LearningTests: XCTestCase {
       guard let segment = converter.convert(reading).first, segment.options.count > 1 else {
         continue
       }
-      let word = segment.options[1].hint
+      let word = segment.options[1].hint!
       converter.learning!.record(word, after: nil, isCorrection: true)
       corrected.insert(word.reading)
     }

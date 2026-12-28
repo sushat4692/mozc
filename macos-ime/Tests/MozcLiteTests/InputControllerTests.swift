@@ -219,4 +219,9 @@ final class InputControllerTests: XCTestCase {
     XCTAssertFalse(
       LearningStore.isLearnable(LearnedWord(reading: "secret", surface: "secret")))
   }
+
+  func testEllipsis() {
+    type("/// SP SP RET", out: "…")
+    type("soudesune/// SP R SP RET", out: "そうですね…")
+  }
 }

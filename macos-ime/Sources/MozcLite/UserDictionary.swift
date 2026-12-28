@@ -60,6 +60,36 @@ final class UserDictionary {
   private struct Word: Hashable {
     let reading: String
     let surface: String
+    /// What the word is looked up by.
+    let key: String
+
+    init(reading: String, surface: String) {
+      self.reading = reading
+      self.surface = surface
+      key = UserDictionary.lookupKey(reading)
+    }
+    static func == (a: Word, b: Word) -> Bool {
+      return a.key == b.key && a.surface == b.surface
+    }
+    func hash(into hasher: inout Hasher) {
+      hasher.combine(key)
+      hasher.combine(surface)
+    }
+  }
+
+  /// Typing "." gives "。", so both find a word registered as "s.". The same
+  /// goes for the other keys that produce Japanese punctuation.
+  private static let punctuationKeys: [Unicode.Scalar: Unicode.Scalar] = [
+    "。": ".", "、": ",", "・": "/", "ー": "-", "「": "[", "」": "]", "〜": "~",
+  ]
+
+  /// Keeps the number of characters.
+  private static func lookupKey(_ reading: String) -> String {
+    var result = String.UnicodeScalarView()
+    for scalar in Kana.toHalfwidthASCII(reading).unicodeScalars {
+      result.append(punctuationKeys[scalar] ?? scalar)
+    }
+    return String(result)
   }
 
   /// Words without a part of speech are nouns that win over everything else.
@@ -71,7 +101,9 @@ final class UserDictionary {
   let fileURL: URL
   private let partsOfSpeech: UserPartsOfSpeech?
   private var tokens: [String: [UserToken]] = [:]
+  /// Sorted by reading, for prefix search.
   private var words: [Word] = []
+  private var knownWords: Set<Word> = []
   private var suppressed: Set<Word> = []
   private var lastModification: Date?
 
@@ -119,8 +151,9 @@ final class UserDictionary {
   func reload() {
     lastModification = modificationDate()
     tokens = [:]
-    words = []
+    knownWords = []
     suppressed = []
+    defer { words = knownWords.sorted { ($0.key, $0.surface) < ($1.key, $1.surface) } }
     guard let text = try? String(contentsOf: fileURL, encoding: .utf8) else { return }
     for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
       let columns = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
@@ -136,7 +169,7 @@ final class UserDictionary {
       suppressed.insert(word)
       return
     }
-    if !words.contains(word) { words.append(word) }
+    knownWords.insert(word)
     if partOfSpeech == Self.suggestionOnly { return }
     let forms =
       partsOfSpeech?.inflect(reading: word.reading, surface: word.surface, name: partOfSpeech)
@@ -147,15 +180,16 @@ final class UserDictionary {
         )
       ]
     for form in forms {
-      let isKnown = tokens[form.reading]?.contains {
+      let key = Self.lookupKey(form.reading)
+      let isKnown = tokens[key]?.contains {
         $0.surface == form.token.surface && $0.posID == form.token.posID
       }
-      if isKnown != true { tokens[form.reading, default: []].append(form.token) }
+      if isKnown != true { tokens[key, default: []].append(form.token) }
     }
   }
 
   func lookup(reading: String) -> [UserToken] {
-    return tokens[reading] ?? []
+    return tokens.isEmpty ? [] : tokens[Self.lookupKey(reading)] ?? []
   }
 
   func isSuppressed(reading: String, surface: String) -> Bool {
@@ -163,14 +197,21 @@ final class UserDictionary {
   }
 
   func predict(prefix: String) -> [(reading: String, surface: String)] {
-    return words.filter { $0.reading.hasPrefix(prefix) }
+    let prefix = Self.lookupKey(prefix)
+    var low = 0
+    var high = words.count
+    while low < high {
+      let middle = (low + high) / 2
+      if words[middle].key < prefix { low = middle + 1 } else { high = middle }
+    }
+    return words[low...].prefix { $0.key.hasPrefix(prefix) }
       .sorted { ($0.reading.count, $0.reading) < ($1.reading.count, $1.reading) }
       .map { ($0.reading, $0.surface) }
   }
 
   func add(reading rawReading: String, surface: String) {
     let word = Word(reading: Kana.toHiragana(rawReading), surface: surface)
-    guard !word.reading.isEmpty, !surface.isEmpty, !words.contains(word) else { return }
+    guard !word.reading.isEmpty, !surface.isEmpty, !knownWords.contains(word) else { return }
     ensureFileExists()
     if let handle = try? FileHandle(forWritingTo: fileURL) {
       defer { try? handle.close() }

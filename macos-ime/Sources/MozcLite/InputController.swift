@@ -597,7 +597,7 @@ final class MozcLiteInputController: IMKInputController {
     let menu = NSMenu(title: "MozcLite")
 
     let openItem = NSMenuItem(
-      title: "ユーザー辞書を開く",
+      title: "ユーザー辞書を編集…",
       action: #selector(openUserDictionary(_:)),
       keyEquivalent: "")
     openItem.target = self
@@ -658,9 +658,15 @@ final class MozcLiteInputController: IMKInputController {
 
   @objc private func openUserDictionary(_ sender: Any?) {
     userDictionary.ensureFileExists()
+    let workspace = NSWorkspace.shared
+    let editorApp = Bundle.main.bundleURL.appendingPathComponent(
+      "Contents/Helpers/MozcLiteDictionary.app")
+    if FileManager.default.fileExists(atPath: editorApp.path) {
+      workspace.openApplication(at: editorApp, configuration: NSWorkspace.OpenConfiguration())
+      return
+    }
     // The default app for .tsv is often a spreadsheet, which cannot save the
     // file in place, so use the default text editor.
-    let workspace = NSWorkspace.shared
     guard let editor = workspace.urlForApplication(toOpen: UTType.plainText) else {
       workspace.open(userDictionary.fileURL)
       return

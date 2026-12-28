@@ -6,6 +6,7 @@ let package = Package(
   platforms: [.macOS(.v13)],
   products: [
     .executable(name: "MozcLite", targets: ["MozcLite"]),
+    .executable(name: "MozcLiteDictionary", targets: ["MozcLiteDictionary"]),
     .executable(name: "mozc-dict", targets: ["mozc-dict"]),
   ],
   targets: [
@@ -18,12 +19,16 @@ let package = Package(
       ]
     ),
     .executableTarget(
+      name: "MozcLiteDictionary",
+      path: "Sources/MozcLiteDictionary"
+    ),
+    .executableTarget(
       name: "mozc-dict",
       path: "Sources/mozc-dict"
     ),
     .testTarget(
       name: "MozcLiteTests",
-      dependencies: ["MozcLite"],
+      dependencies: ["MozcLite", "MozcLiteDictionary"],
       path: "Tests/MozcLiteTests"
     ),
   ],
