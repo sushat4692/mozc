@@ -5,6 +5,22 @@ are in `AGENTS.md`.
 
 ## 2026-12-28
 
+### Zero query, single kanji and English predictions
+
+- Ported Mozc's `ZeroQueryDecoder`, `SingleKanjiDecoder` and `EnglishDecoder`.
+- Zero query suggests what may follow the last committed text (`ありがとう`
+  -> `ございます`, `30` -> `年`, `user@` -> `gmail.com`). Mozc for macOS does
+  not enable it, so Tab or Down with no composition shows it; it is not shown
+  automatically after committing.
+- Compiled zero query data from Mozc's rules, number suffixes, emoji,
+  emoticons and symbols into `zero_query.tsv` and `zero_query_number.tsv`
+  (about 320 KB in total).
+- Single kanji appear in the explicit prediction list. English words with ASCII
+  keys are looked up from the typed keys.
+- `collocation_suppression.txt` is now read, though its data is a dummy.
+- `a11y_description` and zip code data were not included: the former has no
+  TalkBack UI and only 2 entries, the latter needs external Japan Post data.
+
 ### `nn` becomes ん at once
 
 - Typing `nn` stayed as `nn` in the preedit until the next key, and a following

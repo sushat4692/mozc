@@ -636,6 +636,11 @@ for i in 0..<posCount {
 let segmenterData = Data(segBits)
 fputs("segmenter matrix: \(posCount)x\(posCount)\n", stderr)
 
+// zero_query.tsv / zero_query_number.tsv for prediction/zero_query_decoder.cc.
+ZeroQueryDataBuilder.generate(
+  dataDir: inputDir.deletingLastPathComponent(),
+  outputDir: outputURL.deletingLastPathComponent())
+
 // user_pos.tsv: conjugated forms for user dictionary words, equivalent to
 // dictionary/gen_user_pos_data.py. Columns: name, surface suffix, reading
 // suffix, POS id, cost.

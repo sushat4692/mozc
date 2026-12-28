@@ -9,7 +9,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IME_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-if [[ ! -f "${IME_DIR}/build/user_pos.tsv" ]]; then
+if [[ ! -f "${IME_DIR}/build/user_pos.tsv" || ! -f "${IME_DIR}/build/zero_query.tsv" ]]; then
   "${SCRIPT_DIR}/build.sh"
 fi
 # Optimized, because the accuracy test converts hundreds of sentences.

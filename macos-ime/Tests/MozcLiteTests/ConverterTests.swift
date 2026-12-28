@@ -87,6 +87,34 @@ final class ConverterTests: XCTestCase {
     XCTAssertLessThanOrEqual(suggest("にほん").count, 3)
   }
 
+  func testZeroQuery() {
+    let zero = Self.engine.zeroQuery
+    XCTAssertTrue(zero.suggestions(for: "ありがとう").prefix(3).contains("ございます"))
+    XCTAssertTrue(zero.suggestions(for: "30").contains("年"))
+    XCTAssertTrue(zero.suggestions(for: "user@").contains("gmail.com"))
+    XCTAssertTrue(zero.suggestions(for: "おはよう").contains("ございます"))
+    XCTAssertEqual(zero.suggestions(for: ""), [])
+  }
+
+  func testSingleKanjiDecoder() {
+    let decoder = SingleKanjiDecoder(table: Self.engine.kanji)
+    XCTAssertTrue(decoder.decode(reading: "あい").map(\.surface).contains("愛"))
+    let predictions = Self.engine.predictor.predict(
+      reading: "あい", pending: "", continuations: [], isExplicit: true
+    ).map(\.surface)
+    XCTAssertTrue(predictions.contains("愛"))
+  }
+
+  func testEnglishDecoder() {
+    let decoder = EnglishDecoder(dictionary: Self.engine.converter.dictionary!)
+    // "Web" is one of the few ASCII keys in the OSS dictionary.
+    XCTAssertTrue(decoder.decode(key: "Web", limit: 10).contains { $0.surface == "Web" })
+    XCTAssertTrue(decoder.decode(key: "Web", limit: 10, fullWidth: true).contains {
+      $0.surface == "Ｗｅｂ"
+    })
+    XCTAssertEqual(decoder.decode(key: "にほん", limit: 10).count, 0)
+  }
+
   func testSymbols() {
     func position(_ symbol: String, _ reading: String) -> Int {
       let segments = converter.convert(reading)

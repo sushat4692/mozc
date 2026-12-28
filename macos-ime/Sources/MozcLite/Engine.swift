@@ -11,8 +11,10 @@ final class Engine {
   let romajiTableURL: URL
   let userDictionary: UserDictionary
   let learning: LearningStore
+  let kanji: KanjiTable
   let converter: Converter
   let predictor: Predictor
+  let zeroQuery: ZeroQueryDecoder
   let usages: UsageDictionary
   let typoCorrector: TypoCorrector?
 
@@ -22,21 +24,31 @@ final class Engine {
     userDictionary = UserDictionary(
       fileURL: userDictionaryURL,
       partsOfSpeech: UserPartsOfSpeech(url: resources.appendingPathComponent("user_pos.tsv")))
+    let dictionary = Dictionary(url: resources.appendingPathComponent("dictionary.mzd"))
+    let kanji = KanjiTable(
+      url: resources.appendingPathComponent("single_kanji.tsv"),
+      ruleURL: resources.appendingPathComponent("variant_rule.txt"),
+      variantsURL: resources.appendingPathComponent("ivs_variants.tsv"))
+    self.kanji = kanji
     converter = Converter(
-      dictionary: Dictionary(url: resources.appendingPathComponent("dictionary.mzd")),
+      dictionary: dictionary,
       userDictionary: userDictionary,
       collocations: CollocationRewriter(
-        url: resources.appendingPathComponent("collocation.txt")),
+        url: resources.appendingPathComponent("collocation.txt"),
+        suppressionURL: resources.appendingPathComponent("collocation_suppression.txt")),
       symbols: SymbolTable(
         url: resources.appendingPathComponent("symbol.tsv"),
         orderURL: resources.appendingPathComponent("ordering_rule.txt")),
-      kanji: KanjiTable(
-        url: resources.appendingPathComponent("single_kanji.tsv"),
-        ruleURL: resources.appendingPathComponent("variant_rule.txt"),
-        variantsURL: resources.appendingPathComponent("ivs_variants.tsv")),
+      kanji: kanji,
       learning: learning)
-    predictor = Predictor(converter: converter)
-    if let dictionary = converter.dictionary {
+    predictor = Predictor(
+      converter: converter,
+      singleKanji: SingleKanjiDecoder(table: kanji),
+      english: dictionary.map(EnglishDecoder.init(dictionary:)))
+    zeroQuery = ZeroQueryDecoder(
+      rulesURL: resources.appendingPathComponent("zero_query.tsv"),
+      numberURL: resources.appendingPathComponent("zero_query_number.tsv"))
+    if let dictionary = dictionary {
       typoCorrector = TypoCorrector(
         converter: converter, dictionary: dictionary,
         romaji: RomajiConverter(tsvURL: romajiTableURL))

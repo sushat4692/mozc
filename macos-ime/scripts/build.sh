@@ -25,7 +25,8 @@ swift build -c release --package-path "${IME_DIR}"
 
 BIN_DIR="$(swift build -c release --package-path "${IME_DIR}" --show-bin-path)"
 
-if [[ ${REBUILD_DICT} -eq 1 || ! -f "${DICT_OUT}" || ! -f "${BUILD_DIR}/user_pos.tsv" ]]; then
+if [[ ${REBUILD_DICT} -eq 1 || ! -f "${DICT_OUT}" || ! -f "${BUILD_DIR}/user_pos.tsv" \
+  || ! -f "${BUILD_DIR}/zero_query.tsv" || ! -f "${BUILD_DIR}/zero_query_number.tsv" ]]; then
   echo "==> compiling dictionary from ${DICT_SRC}"
   mkdir -p "${BUILD_DIR}"
   "${BIN_DIR}/mozc-dict" "${DICT_SRC}" "${DICT_OUT}"
@@ -44,7 +45,9 @@ cp -R "${IME_DIR}/Resources/English.lproj" "${CONTENTS}/Resources/"
 cp -R "${IME_DIR}/Resources/Japanese.lproj" "${CONTENTS}/Resources/"
 cp "${DICT_OUT}" "${CONTENTS}/Resources/dictionary.mzd"
 cp "${BUILD_DIR}/user_pos.tsv" "${CONTENTS}/Resources/"
-cp "${DICT_SRC}/collocation.txt" "${CONTENTS}/Resources/"
+cp "${DICT_SRC}/collocation.txt" "${DICT_SRC}/collocation_suppression.txt" \
+  "${BUILD_DIR}/zero_query.tsv" "${BUILD_DIR}/zero_query_number.tsv" \
+  "${CONTENTS}/Resources/"
 cp "${REPO_ROOT}/src/data/single_kanji/"{single_kanji.tsv,variant_rule.txt} \
   "${REPO_ROOT}/src/data/rules/cforms.def" "${IME_DIR}/Resources/ivs_variants.tsv" \
   "${IME_DIR}/Resources/Usage/usage_dict.txt" "${CONTENTS}/Resources/"

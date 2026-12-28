@@ -321,6 +321,13 @@ final class InputControllerTests: XCTestCase {
       LearningStore.isLearnable(LearnedWord(reading: "secret", surface: "secret")))
   }
 
+  func testZeroQueryPrediction() {
+    let committed = Engine.shared.converter.top("ありがとう")
+    type("arigatou SP RET", out: committed)
+    type("arigatou SP RET TAB", out: committed, marked: "。")
+    type("arigatou SP RET TAB RET", out: committed + "。")
+  }
+
   func testEllipsis() {
     type("/// SP SP RET", out: "…")
     type("soudesune/// SP R SP RET", out: "そうですね…")

@@ -22,7 +22,11 @@ Do not propose these again.
 - **Live conversion**: tried, and it did not suit the user. Conversion starts only
   when a key asks for it.
 - **Candidates**: number variants, emoji, emoticons, date and time, calculator,
-  fortune, dice and version.
+  fortune, dice and version. (Zero query does use the emoji and emoticon data
+  to suggest what follows a commit.)
+- **Not needed**: `SmallLetterRewriter`, `UnicodeRewriter`, `ZipcodeRewriter`,
+  `A11yDescriptionRewriter`, `UserBoundaryHistoryRewriter`,
+  `UserSegmentHistoryRewriter`, `UserHistoryPredictor`.
 - In general, leave out whatever is not needed. Staying light comes first.
 
 ## Design decisions
@@ -64,6 +68,25 @@ Do not propose these again.
   rule and a prefix waits (`n`), while `nn` is complete and becomes ん at once.
   Do not make `nn` wait for the next key; `wann` must show わん and `wanna` must
   become わんあ.
+
+### Prediction decoders
+
+- `SingleKanjiDecoder` runs for explicit predictions (Tab/Down), not for the 3
+  inline suggestions. Mozc's desktop path does not run it outside mixed
+  conversion; this keeps the inline list unchanged.
+- `EnglishDecoder` looks up ASCII dictionary keys from the typed keys. The OSS
+  dictionary keeps the capitalization of its few ASCII entries (`FAQ`, `Web`),
+  so after Mozc's lower-case lookup it tries the original and capitalized forms.
+- `ZeroQueryDecoder` finds continuations for the last committed text. Mozc for
+  macOS does not enable zero query; showing a panel after every commit would
+  change the desktop behavior, so MozcLite shows zero query candidates on Tab or
+  Down when nothing is being composed.
+- Its data is compiled into `zero_query.tsv` and `zero_query_number.tsv` by
+  `mozc-dict`, including emoji, emoticons and symbols (about 320 KB).
+- `collocation_suppression.txt` is read by `CollocationRewriter`; its current
+  data is a dummy entry.
+- `a11y_description` data is not included (it has 2 entries and no TalkBack UI),
+  and zip code data is not in the repository (it needs Japan Post's CSV files).
 
 ### Candidate window (`CandidatePanel`)
 

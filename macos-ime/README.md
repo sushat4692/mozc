@@ -23,6 +23,11 @@ macos-ime/
     ivs_variants.tsv          # table from ivs_variants_rewriter.cc
     Usage/                    # japanese-usage-dictionary 2025-01-25, the version
                               # Mozc uses, with its BSD license
+  build (generated)/
+    dictionary.mzd            # dictionary, connection, boundary, segmenter
+    user_pos.tsv              # user dictionary parts of speech and conjugation
+    zero_query.tsv            # zero query rules, emoji, emoticons, symbols
+    zero_query_number.tsv     # zero query number suffixes
   Sources/
     MozcLite/
       main.swift              # IMKServer bootstrap
@@ -37,6 +42,9 @@ macos-ime/
       KeyCorrector.swift      # corrects typing mistakes in the reading
       TypoCorrector.swift     # finds what was meant when one key went wrong
       Predictor.swift         # suggestions while typing
+      SingleKanjiDecoder.swift # single kanji in explicit predictions
+      EnglishDecoder.swift    # words with ASCII keys
+      ZeroQueryDecoder.swift  # what may follow the last committed text
       TypedReading.swift      # typed kana, their keys and the cursor
       LearningStore.swift     # learns the words the user chooses
       Engine.swift            # data shared by all input controllers
@@ -102,7 +110,15 @@ binary-searches readings.
 
 While typing, up to 3 suggestions are shown: the conversion of the text so far
 and, from 3 characters on, dictionary words that start with it. Tab or Down
-opens the full list.
+opens the full list, which also contains single kanji for the reading and
+dictionary words with ASCII keys.
+
+With no text being composed, Tab or Down shows what may follow the text that
+was committed last (zero query): `ありがとう` -> `ございます`, `30` -> `年`,
+`user@` -> `gmail.com`, and so on. The data is compiled from Mozc's
+`zero_query.def`, `zero_query_number.def`, emoji, emoticons and symbols into
+`zero_query.tsv` and `zero_query_number.tsv`. Mozc for macOS does not enable
+zero query, so it is not shown automatically.
 
 ### Bunsetsu preview
 

@@ -39,9 +39,16 @@ final class Predictor {
   private static let blockedWords: Set<String> = ["ただしイケメンに限る"]
 
   private let converter: Converter
+  private let singleKanji: SingleKanjiDecoder?
+  private let english: EnglishDecoder?
 
-  init(converter: Converter) {
+  init(
+    converter: Converter, singleKanji: SingleKanjiDecoder? = nil,
+    english: EnglishDecoder? = nil
+  ) {
     self.converter = converter
+    self.singleKanji = singleKanji
+    self.english = english
   }
 
   /// - Parameters:
@@ -51,7 +58,8 @@ final class Predictor {
   ///   - isExplicit: true when the user asked for predictions with a key; more
   ///     candidates are returned and short readings are allowed.
   func predict(
-    reading: String, pending: String, continuations: [String], isExplicit: Bool
+    reading: String, pending: String, continuations: [String], isExplicit: Bool,
+    rawKeys: String = ""
   ) -> [Prediction] {
     var scored: [(prediction: Prediction, score: Int)] = []
 
@@ -67,6 +75,28 @@ final class Predictor {
     if length >= (isExplicit ? 1 : Self.minSuggestionLength) {
       let prefixes = pending.isEmpty ? [reading] : continuations.map { reading + $0 }
       scored += words(prefixes: prefixes, typedLength: length)
+    }
+
+    // Mozc's EnglishDecoder: dictionary words looked up by ASCII keys.
+    if let english = english, !rawKeys.isEmpty {
+      for entry in english.decode(key: rawKeys, limit: Self.predictionLimit) {
+        scored.append(
+          (Prediction(reading: rawKeys, surface: entry.surface, hint: nil), entry.score))
+      }
+    }
+
+    // Mozc's SingleKanjiDecoder: single kanji for the typed reading. Mozc runs
+    // it in mixed conversion; offer it in explicit predictions so that the
+    // three inline suggestions do not change.
+    if isExplicit, let singleKanji = singleKanji {
+      for entry in singleKanji.decode(reading: reading).prefix(12) {
+        let hint = LearnedWord(reading: reading, surface: entry.surface)
+        scored.append(
+          (
+            Prediction(reading: reading, surface: entry.surface, hint: hint),
+            12000 + entry.cost
+          ))
+      }
     }
 
     // Long phrases are too aggressive for an unrequested suggestion.

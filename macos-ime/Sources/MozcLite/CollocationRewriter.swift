@@ -10,10 +10,30 @@ struct CollocationRewriter {
   private static let particles = ["が", "を", "に", "へ", "と", "から", "より", "で"]
 
   private let phrases: Set<String>
+  /// `content_value<TAB>content_key` pairs from collocation_suppression.txt.
+  private let suppressed: Set<String>
 
-  init(url: URL) {
+  init(url: URL, suppressionURL: URL? = nil) {
     let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
     phrases = Set(text.split(whereSeparator: \.isNewline).map(String.init))
+    var suppressed: Set<String> = []
+    if let suppressionURL = suppressionURL,
+      let suppressionText = try? String(contentsOf: suppressionURL, encoding: .utf8)
+    {
+      for line in suppressionText.split(whereSeparator: \.isNewline) {
+        let text = String(line)
+        if text.isEmpty || text.hasPrefix("#") { continue }
+        let columns = text.split(
+          separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        guard columns.count >= 2, !columns[0].isEmpty, !columns[1].isEmpty else { continue }
+        suppressed.insert(columns[0] + "\t" + columns[1])
+      }
+    }
+    self.suppressed = suppressed
+  }
+
+  private func isSuppressed(_ candidate: PathCandidate) -> Bool {
+    return suppressed.contains(candidate.contentValue + "\t" + candidate.contentKey)
   }
 
   func rewrite(_ segments: inout [[PathCandidate]], dictionary: Dictionary) {
@@ -65,7 +85,7 @@ struct CollocationRewriter {
     guard !previous.isEmpty else { return false }
     let top = segments[right][0]
     for (index, candidate) in segments[right].prefix(Self.candidateLimit).enumerated()
-    where isEligible(candidate, top: top, dictionary) {
+    where isEligible(candidate, top: top, dictionary) && !isSuppressed(candidate) {
       let tokens = Self.lookupTokens(candidate, top: top, side: .right) ?? []
       if tokens.contains(where: { !$0.isEmpty && phrases.contains(previous + $0) }) {
         segments[right].moveToFront(index)
@@ -81,11 +101,11 @@ struct CollocationRewriter {
     let leftTop = segments[left][0]
     let rightTop = segments[right][0]
     let rightTokens = segments[right].prefix(Self.candidateLimit).map { candidate in
-      isEligible(candidate, top: rightTop, dictionary)
+      isEligible(candidate, top: rightTop, dictionary) && !isSuppressed(candidate)
         ? Self.lookupTokens(candidate, top: rightTop, side: .right) ?? [] : []
     }
     for (i, candidate) in segments[left].prefix(Self.candidateLimit).enumerated()
-    where isEligible(candidate, top: leftTop, dictionary) {
+    where isEligible(candidate, top: leftTop, dictionary) && !isSuppressed(candidate) {
       for token in Self.lookupTokens(candidate, top: leftTop, side: .left) ?? []
       where !token.isEmpty {
         for (j, nexts) in rightTokens.enumerated()

@@ -22,11 +22,14 @@ final class MozcLiteInputController: IMKInputController {
   private let romaji: RomajiConverter
   private let converter: Converter
   private let predictor: Predictor
+  private let zeroQuery: ZeroQueryDecoder
   private let learning: LearningStore
   private let typoCorrector: TypoCorrector?
   /// The content word committed last in this text field, for learning which
   /// words follow each other.
   private var previousWord: String?
+  /// The text committed last, for zero query suggestions.
+  private var lastCommitted: String?
   private let userDictionary: UserDictionary
   /// Replaced by tests.
   var candidatePanel: CandidateDisplay = CandidatePanel(
@@ -52,6 +55,7 @@ final class MozcLiteInputController: IMKInputController {
     self.userDictionary = engine.userDictionary
     self.converter = engine.converter
     self.predictor = engine.predictor
+    self.zeroQuery = engine.zeroQuery
     self.learning = engine.learning
     self.typoCorrector = engine.typoCorrector
     super.init(server: server, delegate: delegate, client: inputClient)
@@ -61,6 +65,7 @@ final class MozcLiteInputController: IMKInputController {
   override func activateServer(_ sender: Any!) {
     activeClient = sender as AnyObject?
     previousWord = nil
+    lastCommitted = nil
     resetState()
   }
 
@@ -225,7 +230,10 @@ final class MozcLiteInputController: IMKInputController {
       return true
     }
     if isTab || isDown {
-      if reading.isEmpty && romaji.isEmpty { return false }
+      if reading.isEmpty && romaji.isEmpty {
+        if startZeroQuery(client: sender) { return true }
+        return false
+      }
       startPrediction(client: sender)
       return true
     }
@@ -378,11 +386,17 @@ final class MozcLiteInputController: IMKInputController {
   private func takeText() -> String {
     if mode == .converting {
       learnSegments()
-      return convertedText
+      let text = convertedText
+      if let last = visibleSegments.last {
+        lastCommitted = segments[last].selected.surface
+      }
+      return text
     }
     previousWord = nil
     flushRomaji()
-    return reading
+    let text = reading
+    if !text.isEmpty { lastCommitted = text }
+    return text
   }
 
   private func startConversion(client sender: Any?) {
@@ -409,6 +423,27 @@ final class MozcLiteInputController: IMKInputController {
     isPredicting = true
     mode = .converting
     showConversion(client: sender)
+  }
+
+  /// Shows what may follow the text committed last, for example
+  /// `ありがとう` -> `ございます`. Mozc triggers this only for clients that
+  /// ask for zero query suggestions; MozcLite offers it on Tab or Down when
+  /// nothing is being composed.
+  private func startZeroQuery(client sender: Any?) -> Bool {
+    guard let last = lastCommitted, !last.isEmpty else { return false }
+    let suggestions = zeroQuery.suggestions(for: last)
+    guard !suggestions.isEmpty else { return false }
+    segments = [
+      Segment(
+        candidates: suggestions.map {
+          Prediction(reading: last, surface: $0, hint: nil)
+        })
+    ]
+    focusedSegment = 0
+    isPredicting = true
+    mode = .converting
+    showConversion(client: sender)
+    return true
   }
 
   private func makeSegments(fixedLengths: [Int]) -> [Segment] {
@@ -592,9 +627,10 @@ final class MozcLiteInputController: IMKInputController {
   // MARK: - Prediction
 
   private func predict(isExplicit: Bool) -> [Prediction] {
+    let keys = typed.keys(in: 0..<typed.count, romaji: romaji)
     return predictor.predict(
       reading: reading, pending: romaji.pending, continuations: romaji.continuations,
-      isExplicit: isExplicit)
+      isExplicit: isExplicit, rawKeys: keys)
   }
 
   private func showSuggestions(client sender: Any?) {
