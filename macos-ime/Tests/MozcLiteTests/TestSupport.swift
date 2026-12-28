@@ -1,0 +1,45 @@
+import Foundation
+import XCTest
+
+@testable import MozcLite
+
+enum TestData {
+  static let imeDirectory = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  static let dictionaryDirectory = imeDirectory.deletingLastPathComponent()
+    .appendingPathComponent("src/data/dictionary_oss")
+
+  /// A resource folder like the one in the app bundle.
+  static let resources: URL = {
+    let fm = FileManager.default
+    let folder = fm.temporaryDirectory.appendingPathComponent("MozcLiteTests-\(UUID())")
+    try! fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    for source in [
+      imeDirectory.appendingPathComponent("build/dictionary.mzd"),
+      imeDirectory.appendingPathComponent("build/user_pos.tsv"),
+      imeDirectory.appendingPathComponent("Resources/romanji-hiragana.tsv"),
+      dictionaryDirectory.appendingPathComponent("collocation.txt"),
+    ] {
+      try! fm.createSymbolicLink(
+        at: folder.appendingPathComponent(source.lastPathComponent), withDestinationURL: source)
+    }
+    return folder
+  }()
+
+  static func engine(userDictionary: String = "") -> Engine {
+    let url = resources.appendingPathComponent("user-\(UUID()).tsv")
+    try! userDictionary.write(to: url, atomically: true, encoding: .utf8)
+    return Engine(resources: resources, userDictionaryURL: url)
+  }
+}
+
+extension Converter {
+  /// The text shown right after pressing Space.
+  func top(_ reading: String) -> String {
+    return convert(reading).map { $0.candidates[0] }.joined()
+  }
+
+  func candidates(_ reading: String) -> [String] {
+    return convert(reading, fixedLengths: [reading.unicodeScalars.count])[0].candidates
+  }
+}

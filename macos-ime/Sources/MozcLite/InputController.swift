@@ -20,7 +20,8 @@ final class MozcLiteInputController: IMKInputController {
   private let converter: Converter
   private let predictor: Predictor
   private let userDictionary: UserDictionary
-  private let candidatePanel: CandidatePanel
+  /// Replaced by tests.
+  var candidatePanel: CandidateDisplay = CandidatePanel()
   private var mode: Mode = .composing
   private var asciiMode = false
   /// True when Shift+letter started ASCII mode, so that it covers one word.
@@ -35,25 +36,11 @@ final class MozcLiteInputController: IMKInputController {
   private weak var activeClient: AnyObject?
 
   override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
-    let resources = Bundle.main.resourceURL
-    let romajiURL =
-      resources?.appendingPathComponent("romanji-hiragana.tsv")
-      ?? URL(fileURLWithPath: "/dev/null")
-    let dictURL = resources?.appendingPathComponent("dictionary.mzd")
-    var dictionary: Dictionary? = nil
-    if let dictURL = dictURL, FileManager.default.fileExists(atPath: dictURL.path) {
-      dictionary = Dictionary(url: dictURL)
-    }
-    let userDictionary = UserDictionary()
-
-    self.romaji = RomajiConverter(tsvURL: romajiURL)
-    self.userDictionary = userDictionary
-    let converter = Converter(
-      dictionary: dictionary,
-      userDictionary: userDictionary)
-    self.converter = converter
-    self.predictor = Predictor(converter: converter)
-    self.candidatePanel = CandidatePanel()
+    let engine = Engine.shared
+    self.romaji = RomajiConverter(tsvURL: engine.romajiTableURL)
+    self.userDictionary = engine.userDictionary
+    self.converter = engine.converter
+    self.predictor = engine.predictor
     super.init(server: server, delegate: delegate, client: inputClient)
     activeClient = inputClient as AnyObject?
   }
@@ -83,7 +70,8 @@ final class MozcLiteInputController: IMKInputController {
     let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
     let keyCode = event.keyCode
     let isReturn = keyCode == 36 || keyCode == 76
-    let isDelete = keyCode == 51 || keyCode == 117
+    let isBackspace = keyCode == 51
+    let isDelete = isBackspace || keyCode == 117
     let isEscape = keyCode == 53
     let isSpace = keyCode == 49
     let isUp = keyCode == 126
@@ -170,7 +158,8 @@ final class MozcLiteInputController: IMKInputController {
       return true
     }
     // Other function keys carry private-use characters, not text.
-    if let scalar = event.characters?.unicodeScalars.first,
+    if keyCode != 115 && keyCode != 117 && keyCode != 119,
+      let scalar = event.characters?.unicodeScalars.first,
       (0xF704...0xF8FF).contains(scalar.value)
     {
       return !(reading.isEmpty && romaji.isEmpty)
@@ -194,17 +183,18 @@ final class MozcLiteInputController: IMKInputController {
       return true
     }
     if isDelete {
-      if !reading.isEmpty || !romaji.isEmpty {
-        if !romaji.isEmpty {
-          romaji.backspace()
-        } else {
-          typed.removeLast(romaji: romaji)
-        }
-        updateMarked(client: sender)
-        showSuggestions(client: sender)
-        return true
+      if reading.isEmpty && romaji.isEmpty { return false }
+      if !isBackspace {
+        flushRomaji()
+        typed.deleteForward(romaji: romaji)
+      } else if !romaji.isEmpty {
+        romaji.backspace()
+      } else {
+        typed.deleteBackward(romaji: romaji)
       }
-      return false
+      updateMarked(client: sender)
+      showSuggestions(client: sender)
+      return true
     }
     if isReturn {
       let text = takeText()
@@ -224,9 +214,22 @@ final class MozcLiteInputController: IMKInputController {
       startPrediction(client: sender)
       return true
     }
-    if isUp || isLeft || isRight {
+    if isUp { return false }
+    let isHome = keyCode == 115
+    let isEnd = keyCode == 119
+    if isLeft || isRight || isHome || isEnd {
       if reading.isEmpty && romaji.isEmpty { return false }
-      return false
+      flushRomaji()
+      if isHome {
+        typed.moveCursorToStart()
+      } else if isEnd {
+        typed.moveCursorToEnd()
+      } else {
+        typed.moveCursor(by: isRight ? 1 : -1)
+      }
+      updateMarked(client: sender)
+      showSuggestions(client: sender)
+      return true
     }
 
     // Printable characters.
@@ -276,8 +279,8 @@ final class MozcLiteInputController: IMKInputController {
       cancelConversion()
       if !romaji.isEmpty {
         romaji.backspace()
-      } else if !reading.isEmpty {
-        typed.removeLast(romaji: romaji)
+      } else {
+        typed.deleteBackward(romaji: romaji)
       }
       updateMarked(client: sender)
       return true
@@ -311,14 +314,17 @@ final class MozcLiteInputController: IMKInputController {
 
   private func feed(_ characters: String) {
     for character in characters {
-      let result = romaji.feed(character)
-      typed.append(kana: result.kana, keys: result.keys)
+      insert(romaji.feed(character))
     }
   }
 
   private func flushRomaji() {
-    let result = romaji.flush()
-    typed.append(kana: result.kana, keys: result.keys)
+    insert(romaji.flush())
+  }
+
+  private func insert(_ input: (kana: String, keys: String)) {
+    typed.insert(
+      kana: Kana.toFullwidthSymbols(input.kana), keys: input.keys, romaji: romaji)
   }
 
   // MARK: - Conversion
@@ -336,6 +342,7 @@ final class MozcLiteInputController: IMKInputController {
 
   private func startConversion(client sender: Any?) {
     flushRomaji()
+    typed.moveCursorToEnd()
     let converted = makeSegments(fixedLengths: [])
     guard !converted.isEmpty else { return }
     segments = converted
@@ -346,6 +353,10 @@ final class MozcLiteInputController: IMKInputController {
   }
 
   private func startPrediction(client sender: Any?) {
+    if !typed.isCursorAtEnd {
+      flushRomaji()
+      typed.moveCursorToEnd()
+    }
     let predictions = predict(isExplicit: true)
     guard !predictions.isEmpty else { return }
     segments = [Segment(candidates: predictions)]
@@ -393,6 +404,7 @@ final class MozcLiteInputController: IMKInputController {
     if isPredicting { cancelConversion() }
     if mode == .composing {
       flushRomaji()
+      typed.moveCursorToEnd()
       segments = makeSegments(fixedLengths: [reading.unicodeScalars.count])
       guard !segments.isEmpty else { return }
       focusedSegment = 0
@@ -464,8 +476,9 @@ final class MozcLiteInputController: IMKInputController {
   }
 
   private func showSuggestions(client sender: Any?) {
+    let predictions = typed.isCursorAtEnd ? predict(isExplicit: false) : []
     candidatePanel.update(
-      candidates: predict(isExplicit: false).map(\.surface), selectedIndex: nil,
+      candidates: predictions.map(\.surface), selectedIndex: nil, characterIndex: 0,
       client: sender)
   }
 
@@ -473,9 +486,16 @@ final class MozcLiteInputController: IMKInputController {
 
   private func updateMarked(client sender: Any?) {
     guard let client = sender as? IMKTextInput else { return }
-    let parts =
-      mode == .converting
-      ? segments.map(\.selected.surface) : [reading + romaji.pending]
+    let parts: [String]
+    let cursor: Int
+    if mode == .converting {
+      parts = segments.map(\.selected.surface)
+      cursor = convertedText.utf16.count
+    } else {
+      let (before, after) = typed.split
+      parts = [before + romaji.pending + after]
+      cursor = (before + romaji.pending).utf16.count
+    }
     let text = parts.joined()
     if text.isEmpty {
       client.setMarkedText(
@@ -499,7 +519,7 @@ final class MozcLiteInputController: IMKInputController {
     }
     client.setMarkedText(
       attributed,
-      selectionRange: NSRange(location: text.utf16.count, length: 0),
+      selectionRange: NSRange(location: cursor, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
   }
 

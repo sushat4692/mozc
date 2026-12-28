@@ -9,6 +9,7 @@ Mozc's open-source dictionary data (`src/data/dictionary_oss`).
 - Single Swift process, no Mozc server / protobuf / C++ runtime
 - Small binary and low idle memory (dictionary is mmap-backed)
 - Easy to customize and extend
+- No live conversion: text is converted only when a key asks for it
 
 ## Architecture
 
@@ -29,8 +30,11 @@ macos-ime/
       Lattice.swift           # word lattice and Viterbi search
       NBestGenerator.swift    # A* n-best candidates for a bunsetsu
       CandidateFilter.swift   # drops noisy candidates
+      CollocationRewriter.swift # prefers known phrases across bunsetsu
       KeyCorrector.swift      # corrects typing mistakes in the reading
       Predictor.swift         # suggestions while typing
+      TypedReading.swift      # typed kana, their keys and the cursor
+      Engine.swift            # data shared by all input controllers
       Transliteration.swift   # F6-F10
       ScriptType.swift        # character classes
       UserDictionary.swift    # TSV user dictionary (~/Library/Application Support/MozcLite)
@@ -67,7 +71,9 @@ binary-searches readings.
 - lists candidates for each bunsetsu with A* and removes noisy ones with a port
   of `candidate_filter.cc`
 - applies Mozc's default conversion character form (ASCII -> full-width);
-  user dictionary words are kept as registered
+  user dictionary words are kept as registered. The half-width form follows as
+  the next candidate
+- moves phrases listed in `collocation.txt` to the top
 - offers hiragana/katakana fallbacks at the end
 
 ### Prediction
@@ -89,7 +95,13 @@ opens the full list. Input history is not recorded or learned.
 ### User dictionary
 
 - File: `~/Library/Application Support/MozcLite/user_dictionary.tsv`
-- Format: `reading<TAB>surface` (UTF-8, lines starting with `#` are ignored)
+- Format: `reading<TAB>surface<TAB>part of speech<TAB>comment` (UTF-8, lines
+  starting with `#` are ignored), the same as Mozc's export. The last two
+  columns are optional.
+- Parts of speech use Mozc's names, e.g. `動詞ラ行五段`, `形容詞` or `人名`. Verbs
+  and adjectives are conjugated (`ぐぐる ググる 動詞ラ行五段` also converts
+  `ぐぐった`). `抑制単語` hides a word and `サジェストのみ` only suggests it.
+- Words without a part of speech are nouns that win over other candidates.
 - Reloaded automatically when the file changes, and user words are prioritized
   in conversion.
 - Available from the input-source menu:
@@ -114,15 +126,16 @@ mode. When the mode was started with the Eisu key, Space does not leave it.
 | Tab / Down (while typing) | choose from predictions |
 | Down / Tab | next candidate |
 | Up / Shift + Space / Shift + Tab | previous candidate |
-| Left / Right | move to the previous / next bunsetsu |
+| Left / Right (during conversion) | move to the previous / next bunsetsu |
 | Shift + Left / Right | shrink / extend the bunsetsu |
 | 1-9 | select candidate and move on (commits at the last bunsetsu) |
 | F6 / F7 / F8 | hiragana / katakana / half-width katakana |
 | F9 / F10 | full-width / half-width alphabet as typed; repeat for upper case and capitalized |
 | `/` | ・ |
 | Enter | commit everything |
+| Left / Right / Home / End (while typing) | move the cursor |
 | Esc | cancel conversion / clear composition |
-| Backspace | delete last character |
+| Backspace / Delete | delete the character before / after the cursor |
 
 ## Build / Install
 
@@ -154,6 +167,17 @@ identifier does not follow this convention, even if the app bundle is valid.
 Also avoid installing the same bundle ID in both `~/Library/Input Methods` and
 `/Library/Input Methods`: `imklaunchagent` rejects duplicates with
 `More than one bundle with the same identifier has been added`.
+
+## Test
+
+```sh
+macos-ime/scripts/test.sh
+```
+
+Checks agreement with Mozc's `evaluation.tsv` and the key handling. It installs
+nothing, shows no window and does not touch your user dictionary. Note that
+`collocation.txt` consists of phrases from that evaluation set, so the score
+overstates the accuracy on other text.
 
 ## Updating
 

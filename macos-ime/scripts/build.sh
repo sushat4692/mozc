@@ -25,7 +25,7 @@ swift build -c release --package-path "${IME_DIR}"
 
 BIN_DIR="$(swift build -c release --package-path "${IME_DIR}" --show-bin-path)"
 
-if [[ ${REBUILD_DICT} -eq 1 || ! -f "${DICT_OUT}" ]]; then
+if [[ ${REBUILD_DICT} -eq 1 || ! -f "${DICT_OUT}" || ! -f "${BUILD_DIR}/user_pos.tsv" ]]; then
   echo "==> compiling dictionary from ${DICT_SRC}"
   mkdir -p "${BUILD_DIR}"
   "${BIN_DIR}/mozc-dict" "${DICT_SRC}" "${DICT_OUT}"
@@ -43,6 +43,8 @@ cp "${IME_DIR}/Resources/product_icon.icns" "${CONTENTS}/Resources/"
 cp -R "${IME_DIR}/Resources/English.lproj" "${CONTENTS}/Resources/"
 cp -R "${IME_DIR}/Resources/Japanese.lproj" "${CONTENTS}/Resources/"
 cp "${DICT_OUT}" "${CONTENTS}/Resources/dictionary.mzd"
+cp "${BUILD_DIR}/user_pos.tsv" "${CONTENTS}/Resources/"
+cp "${DICT_SRC}/collocation.txt" "${CONTENTS}/Resources/"
 
 # InputMethodKit / LaunchServices expects a signed bundle (ad-hoc is enough
 # for local development), with Info.plist bound into the signature.

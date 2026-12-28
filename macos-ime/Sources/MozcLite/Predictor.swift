@@ -82,13 +82,13 @@ final class Predictor {
         dictionary.transitionCost(rid: 0, lid: lid) + cost
           + dictionary.suffixPenalty(rid: rid) - bonus(keyLength)
       }
-      for entry in entries {
-        results.append(
-          (
-            Prediction(
-              reading: entry.reading, surface: Kana.toFullwidthASCII(entry.surface)),
-            entry.score
-          ))
+      for entry in entries
+      where converter.userDictionary?.isSuppressed(
+        reading: entry.reading, surface: entry.surface) != true
+      {
+        for surface in Kana.widthVariants(Kana.toFullwidthASCII(entry.surface)) {
+          results.append((Prediction(reading: entry.reading, surface: surface), entry.score))
+        }
       }
     }
     return results

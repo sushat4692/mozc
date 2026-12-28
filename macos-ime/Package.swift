@@ -21,6 +21,11 @@ let package = Package(
       name: "mozc-dict",
       path: "Sources/mozc-dict"
     ),
+    .testTarget(
+      name: "MozcLiteTests",
+      dependencies: ["MozcLite"],
+      path: "Tests/MozcLiteTests"
+    ),
   ],
   swiftLanguageVersions: [.v5]
 )

@@ -195,6 +195,29 @@ enum Kana {
     return result
   }
 
+  /// Undo `toFullwidthASCII`.
+  static func toHalfwidthASCII(_ input: String) -> String {
+    var result = String.UnicodeScalarView()
+    for scalar in input.unicodeScalars {
+      let isFullwidth = (0xFF01...0xFF5E).contains(scalar.value)
+      result.append(isFullwidth ? Unicode.Scalar(scalar.value - 0xFEE0)! : scalar)
+    }
+    return String(result)
+  }
+
+  /// Full-width forms for ASCII punctuation only; letters and digits stay.
+  static func toFullwidthSymbols(_ input: String) -> String {
+    return input.map {
+      $0.isASCII && !$0.isLetter && !$0.isNumber ? toFullwidthASCII(String($0)) : String($0)
+    }.joined()
+  }
+
+  /// `text` followed by its half-width variant if it has one.
+  static func widthVariants(_ text: String) -> [String] {
+    let half = toHalfwidthASCII(text)
+    return half == text ? [text] : [text, half]
+  }
+
   /// Convert hiragana to katakana by unicode scalar offset.
   static func toKatakana(_ input: String) -> String {
     var result = ""

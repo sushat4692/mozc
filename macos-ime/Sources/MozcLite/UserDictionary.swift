@@ -1,12 +1,78 @@
 import Foundation
 
+/// A form of a user dictionary word that can appear in a sentence.
+struct UserToken {
+  let surface: String
+  let posID: UInt16
+  let cost: Int
+}
+
+/// Parts of speech for user words, compiled by `mozc-dict` from Mozc's
+/// user_pos.def and cforms.def. Names are the ones Mozc shows and exports.
+struct UserPartsOfSpeech {
+  private struct Form {
+    let surfaceSuffix: String
+    let readingSuffix: String
+    let posID: UInt16
+    let cost: Int
+  }
+  private var forms: [String: [Form]] = [:]
+
+  /// Lines are: name, surface suffix, reading suffix, POS id, cost. The first
+  /// form of each name is the dictionary form.
+  init(url: URL) {
+    guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+    for line in text.split(separator: "\n") {
+      let columns = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+      guard columns.count == 5, let posID = UInt16(columns[3]), let cost = Int(columns[4])
+      else { continue }
+      forms[columns[0], default: []].append(
+        Form(surfaceSuffix: columns[1], readingSuffix: columns[2], posID: posID, cost: cost))
+    }
+  }
+
+  /// Every conjugated form, or nil when the part of speech is unknown.
+  func inflect(
+    reading: String, surface: String, name: String
+  ) -> [(reading: String, token: UserToken)]? {
+    guard let forms = forms[name], let base = forms.first else { return nil }
+    var readingStem = reading
+    var surfaceStem = surface
+    if reading.hasSuffix(base.readingSuffix) && surface.hasSuffix(base.surfaceSuffix) {
+      readingStem.removeLast(base.readingSuffix.count)
+      surfaceStem.removeLast(base.surfaceSuffix.count)
+    }
+    return forms.map {
+      (
+        readingStem + $0.readingSuffix,
+        UserToken(surface: surfaceStem + $0.surfaceSuffix, posID: $0.posID, cost: $0.cost)
+      )
+    }
+  }
+}
+
 /// Simple TSV-based user dictionary.
 ///
 /// File: ~/Library/Application Support/MozcLite/user_dictionary.tsv
-/// Format: reading<TAB>surface (lines starting with `#` are ignored)
+/// Format: reading<TAB>surface[<TAB>part of speech[<TAB>comment]], the same as
+/// Mozc's export. Lines starting with `#` are ignored.
 final class UserDictionary {
+  private struct Word: Hashable {
+    let reading: String
+    let surface: String
+  }
+
+  /// Words without a part of speech are nouns that win over everything else.
+  private static let plainPosID: UInt16 = 1841  // 名詞,サ変接続
+  private static let plainCost = -1000
+  private static let suppression = "抑制単語"
+  private static let suggestionOnly = "サジェストのみ"
+
   let fileURL: URL
-  private var entries: [String: [String]] = [:]
+  private let partsOfSpeech: UserPartsOfSpeech?
+  private var tokens: [String: [UserToken]] = [:]
+  private var words: [Word] = []
+  private var suppressed: Set<Word> = []
   private var lastModification: Date?
 
   static var defaultFileURL: URL {
@@ -17,8 +83,9 @@ final class UserDictionary {
       .appendingPathComponent("user_dictionary.tsv")
   }
 
-  init(fileURL: URL = UserDictionary.defaultFileURL) {
+  init(fileURL: URL, partsOfSpeech: UserPartsOfSpeech? = nil) {
     self.fileURL = fileURL
+    self.partsOfSpeech = partsOfSpeech
     ensureFileExists()
     reload()
   }
@@ -30,7 +97,12 @@ final class UserDictionary {
       try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
     }
     if !fm.fileExists(atPath: fileURL.path) {
-      let header = "# reading\tvalue\n# Example: もずく\tMozcLite\n"
+      let header = """
+        # 読み\t単語\t品詞（省略可）
+        # 例: もずく\tMozcLite
+        # 例: ぐぐる\tググる\t動詞ラ行五段
+
+        """
       try? header.write(to: fileURL, atomically: true, encoding: .utf8)
     }
   }
@@ -41,61 +113,69 @@ final class UserDictionary {
   }
 
   func reloadIfNeeded() {
-    let current = modificationDate()
-    if current != lastModification {
-      reload()
-    }
+    if modificationDate() != lastModification { reload() }
   }
 
   func reload() {
     lastModification = modificationDate()
-    var loaded: [String: [String]] = [:]
-    guard let text = try? String(contentsOf: fileURL, encoding: .utf8) else {
-      entries = [:]
-      return
+    tokens = [:]
+    words = []
+    suppressed = []
+    guard let text = try? String(contentsOf: fileURL, encoding: .utf8) else { return }
+    for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+      let columns = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+      guard columns.count >= 2 else { continue }
+      let word = Word(reading: Kana.toHiragana(columns[0]), surface: columns[1])
+      guard !word.reading.isEmpty, !word.surface.isEmpty else { continue }
+      load(word, partOfSpeech: columns.count >= 3 ? columns[2] : "")
     }
-    for rawLine in text.split(whereSeparator: \.isNewline) {
-      let line = String(rawLine)
-      if line.isEmpty || line.hasPrefix("#") { continue }
-      let cols = line.split(separator: "\t", omittingEmptySubsequences: false)
-      guard cols.count >= 2 else { continue }
-      let reading = Kana.toHiragana(String(cols[0]))
-      let surface = String(cols[1])
-      guard !reading.isEmpty, !surface.isEmpty else { continue }
-      var values = loaded[reading] ?? []
-      if !values.contains(surface) {
-        values.append(surface)
-      }
-      loaded[reading] = values
-    }
-    entries = loaded
   }
 
-  func lookup(reading: String) -> [String] {
-    return entries[reading] ?? []
+  private func load(_ word: Word, partOfSpeech: String) {
+    if partOfSpeech == Self.suppression {
+      suppressed.insert(word)
+      return
+    }
+    if !words.contains(word) { words.append(word) }
+    if partOfSpeech == Self.suggestionOnly { return }
+    let forms =
+      partsOfSpeech?.inflect(reading: word.reading, surface: word.surface, name: partOfSpeech)
+      ?? [
+        (
+          word.reading,
+          UserToken(surface: word.surface, posID: Self.plainPosID, cost: Self.plainCost)
+        )
+      ]
+    for form in forms {
+      let isKnown = tokens[form.reading]?.contains {
+        $0.surface == form.token.surface && $0.posID == form.token.posID
+      }
+      if isKnown != true { tokens[form.reading, default: []].append(form.token) }
+    }
+  }
+
+  func lookup(reading: String) -> [UserToken] {
+    return tokens[reading] ?? []
+  }
+
+  func isSuppressed(reading: String, surface: String) -> Bool {
+    return !suppressed.isEmpty && suppressed.contains(Word(reading: reading, surface: surface))
   }
 
   func predict(prefix: String) -> [(reading: String, surface: String)] {
-    return entries.filter { $0.key.hasPrefix(prefix) }
-      .sorted { ($0.key.count, $0.key) < ($1.key.count, $1.key) }
-      .flatMap { entry in entry.value.map { (entry.key, $0) } }
+    return words.filter { $0.reading.hasPrefix(prefix) }
+      .sorted { ($0.reading.count, $0.reading) < ($1.reading.count, $1.reading) }
+      .map { ($0.reading, $0.surface) }
   }
 
-  func add(reading rawReading: String, surface rawSurface: String) {
-    let reading = Kana.toHiragana(rawReading)
-    let surface = rawSurface
-    guard !reading.isEmpty, !surface.isEmpty else { return }
-    var values = entries[reading] ?? []
-    if values.contains(surface) { return }
-    values.append(surface)
-    entries[reading] = values
-
+  func add(reading rawReading: String, surface: String) {
+    let word = Word(reading: Kana.toHiragana(rawReading), surface: surface)
+    guard !word.reading.isEmpty, !surface.isEmpty, !words.contains(word) else { return }
     ensureFileExists()
-    let line = "\(reading)\t\(surface)\n"
     if let handle = try? FileHandle(forWritingTo: fileURL) {
       defer { try? handle.close() }
       _ = try? handle.seekToEnd()
-      try? handle.write(contentsOf: Data(line.utf8))
+      try? handle.write(contentsOf: Data("\(word.reading)\t\(surface)\n".utf8))
     }
     reload()
   }

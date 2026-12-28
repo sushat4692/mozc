@@ -12,17 +12,21 @@ struct ConversionSegment {
 final class Converter {
   let dictionary: Dictionary?
   let userDictionary: UserDictionary?
+  private let collocations: CollocationRewriter?
 
   private static let maxKeyScalars = 24
   private static let maxCandidates = 200
   private static let maxCost = 32767
   private static let numberCost = 3000
-  private static let userWordCost = -1000
   private static let particleOmissionBonus = 1000
   private static let unknownId: UInt16 = 1841  // 名詞,サ変接続
   private static let numberId: UInt16 = 2044  // 名詞,数,アラビア数字
 
-  init(dictionary: Dictionary?, userDictionary: UserDictionary? = nil) {
+  init(
+    dictionary: Dictionary?, userDictionary: UserDictionary? = nil,
+    collocations: CollocationRewriter? = nil
+  ) {
+    self.collocations = collocations
     self.dictionary = dictionary
     self.userDictionary = userDictionary
   }
@@ -49,7 +53,8 @@ final class Converter {
     let generator = NBestGenerator(
       lattice: lattice, dictionary: dictionary, transition: transitionCost)
 
-    var segments: [ConversionSegment] = []
+    var readings: [String] = []
+    var paths: [[PathCandidate]] = []
     var left = lattice.bos
     var current = lattice.bos.next
     let fixedLimit = fixedEnds.last ?? 0
@@ -61,17 +66,19 @@ final class Converter {
           ? fixedEnds.contains(node.end)
           : dictionary.isBoundary(rid: node.rid, lid: next.lid))
       if isEnd {
-        let paths = generator.candidates(
-          begin: left, end: next, mode: isFixed ? .onlyMid : .strict,
-          limit: Self.maxCandidates)
-        let key = Self.string(scalars[left.end..<node.end])
-        segments.append(
-          ConversionSegment(reading: key, candidates: finalize(paths, reading: key)))
+        paths.append(
+          generator.candidates(
+            begin: left, end: next, mode: isFixed ? .onlyMid : .strict,
+            limit: Self.maxCandidates))
+        readings.append(Self.string(scalars[left.end..<node.end]))
         left = node
       }
       current = next
     }
-    return segments
+    collocations?.rewrite(&paths, dictionary: dictionary)
+    return zip(readings, paths).map {
+      ConversionSegment(reading: $0, candidates: finalize($1, reading: $0))
+    }
   }
 
   /// Converts `reading` as a whole, for suggestions while typing.
@@ -95,14 +102,16 @@ final class Converter {
   private func kanaCandidates(_ reading: String) -> [String] {
     let text = Kana.toFullwidthASCII(reading)
     let katakana = Kana.toKatakana(text)
-    return text == katakana ? [text] : [text, katakana]
+    return Kana.widthVariants(text) + (text == katakana ? [] : [katakana])
   }
 
   /// Deduplicates by displayed text and adds Mozc's kana fallbacks
   /// (ImmutableConverter::InsertDummyCandidates).
   private func finalize(_ paths: [PathCandidate], reading: String) -> [String] {
     var seen: Set<String> = []
-    var result = paths.map(\.text)
+    var result = paths.flatMap {
+      $0.nodes.contains(where: \.isUserWord) ? [$0.text] : Kana.widthVariants($0.text)
+    }
     if let top = paths.first, !top.functionalKey.isEmpty,
       ScriptType.of(top.contentKey) == .hiragana
     {
@@ -127,9 +136,11 @@ final class Converter {
   // MARK: - Lattice construction
 
   private func makeLattice(
-    _ scalars: [Unicode.Scalar], dictionary: Dictionary, fixedEnds: [Int]
+    _ typed: [Unicode.Scalar], dictionary: Dictionary, fixedEnds: [Int]
   ) -> Lattice {
     userDictionary?.reloadIfNeeded()
+    // Dictionary readings use half-width ASCII.
+    let scalars = typed.map { Kana.toHalfwidthASCII(String($0)).unicodeScalars.first! }
     let count = scalars.count
     var utf8: [UInt8] = []
     var offsets = [0]  // scalar offset -> byte offset
@@ -150,12 +161,14 @@ final class Converter {
     ) {
       // Words never cross a boundary chosen by the user.
       if fixedEnds.contains(where: { begin < $0 && $0 < end }) { return }
+      let reading = key(begin, end)
+      if userDictionary?.isSuppressed(reading: reading, surface: value) == true { return }
       var wcost = cost
       if begin == 0 { wcost += dictionary.prefixPenalty(lid: lid) }
       if end == count { wcost += dictionary.suffixPenalty(rid: rid) }
       lattice.insert(
         LatticeNode(
-          begin: begin, end: end, key: key(begin, end), value: value, lid: lid, rid: rid,
+          begin: begin, end: end, key: reading, value: value, lid: lid, rid: rid,
           wcost: wcost, isUserWord: isUserWord))
     }
 
@@ -168,10 +181,8 @@ final class Converter {
         for entry in dictionary.lookup(key: Array(utf8[offsets[begin]..<offsets[end]])) {
           add(begin, end, entry.surface, entry.lid, entry.rid, entry.cost)
         }
-        for surface in userDictionary?.lookup(reading: key(begin, end)) ?? [] {
-          add(
-            begin, end, surface, Self.unknownId, Self.unknownId, Self.userWordCost,
-            isUserWord: true)
+        for token in userDictionary?.lookup(reading: key(begin, end)) ?? [] {
+          add(begin, end, token.surface, token.posID, token.posID, token.cost, isUserWord: true)
         }
       }
 

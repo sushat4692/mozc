@@ -636,6 +636,50 @@ for i in 0..<posCount {
 let segmenterData = Data(segBits)
 fputs("segmenter matrix: \(posCount)x\(posCount)\n", stderr)
 
+// user_pos.tsv: conjugated forms for user dictionary words, equivalent to
+// dictionary/gen_user_pos_data.py. Columns: name, surface suffix, reading
+// suffix, POS id, cost.
+func dataLines(_ path: String) -> [[String]] {
+  let url = dataDir.appendingPathComponent(path)
+  guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+    fputs("warning: \(path) not found\n", stderr)
+    return []
+  }
+  return text.split(whereSeparator: \.isNewline)
+    .filter { !$0.hasPrefix("#") }
+    .map { $0.split(whereSeparator: { $0 == "\t" || $0 == " " }).map(String.init) }
+}
+var inflections: [String: [[String]]] = [:]
+for columns in dataLines("rules/cforms.def") where columns.count >= 4 {
+  inflections[columns[0], default: []].append(columns)
+}
+var userPosText = ""
+for columns in dataLines("rules/user_pos.def") where columns.count >= 5 {
+  let (name, type, feature) = (columns[0], columns[2], columns[3])
+  // Verbs and adjectives have no cost of their own (UserPos::GetCostFromPosType).
+  let cost = Int(columns[4]).flatMap { $0 == 0 ? nil : $0 } ?? 5000
+  // POS ids that exist only inside Mozc: treat abbreviations as symbols, which
+  // are also only converted on their own.
+  let baseFeature = feature == "特殊,短縮よみ" ? "記号,一般," : feature
+  let forms = type == "*" ? [["", "", "*", "*"]] : inflections[type] ?? []
+  for form in forms {
+    let wanted = baseFeature.replacingOccurrences(of: "<cform>", with: form[1])
+    guard let posID = boundaryFeatures.firstIndex(where: { $0.hasPrefix(wanted) }) else {
+      continue
+    }
+    let suffixes = form[2...3].map { $0 == "*" ? "" : $0 }.joined(separator: "\t")
+    userPosText += "\(name)\t\(suffixes)\t\(posID)\t\(cost)\n"
+  }
+}
+do {
+  try userPosText.write(
+    to: outputURL.deletingLastPathComponent().appendingPathComponent("user_pos.tsv"),
+    atomically: true, encoding: .utf8)
+} catch {
+  fputs("failed to write user_pos.tsv: \(error)\n", stderr)
+  exit(1)
+}
+
 let headerSize: UInt32 = 56
 let groupsOffset = headerSize
 let entriesOffset = groupsOffset + UInt32(groupTable.count)

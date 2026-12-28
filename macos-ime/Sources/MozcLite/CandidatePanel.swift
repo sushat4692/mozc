@@ -1,10 +1,15 @@
 import Cocoa
 import InputMethodKit
 
+protocol CandidateDisplay: AnyObject {
+  func hide()
+  func update(candidates: [String], selectedIndex: Int?, characterIndex: Int, client: Any?)
+}
+
 /// Lightweight candidate list window implemented directly with AppKit.
 /// Using our own panel gives deterministic selection/highlight behavior
 /// without relying on IMKCandidates' private selection state.
-final class CandidatePanel {
+final class CandidatePanel: CandidateDisplay {
   static let pageSize = 9
   private static let rowHeight: CGFloat = 26
   private static let horizontalPadding: CGFloat = 10
@@ -54,7 +59,7 @@ final class CandidatePanel {
   /// text. Without a `selectedIndex` they are shown as suggestions: unnumbered
   /// and with a hint on how to select them.
   func update(
-    candidates: [String], selectedIndex: Int?, characterIndex: Int = 0, client: Any?
+    candidates: [String], selectedIndex: Int?, characterIndex: Int, client: Any?
   ) {
     guard !candidates.isEmpty, candidates.indices.contains(selectedIndex ?? 0) else {
       hide()
