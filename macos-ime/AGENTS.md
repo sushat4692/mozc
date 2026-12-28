@@ -58,6 +58,13 @@ Do not propose these again.
 - `minMargin` and `minCertainMargin` set the thresholds. Compare the figures
   printed by `TypoTests` before and after changing them.
 
+### Romaji (`RomajiConverter`)
+
+- Follows `romanji-hiragana.tsv` as Mozc does: a key that is both a complete
+  rule and a prefix waits (`n`), while `nn` is complete and becomes ん at once.
+  Do not make `nn` wait for the next key; `wann` must show わん and `wanna` must
+  become わんあ.
+
 ### Candidate window (`CandidatePanel`)
 
 - It is an `NSPanel` of our own, because the selection in `IMKCandidates` is not

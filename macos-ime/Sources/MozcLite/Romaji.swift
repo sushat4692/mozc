@@ -94,28 +94,6 @@ final class RomajiConverter {
   private func resolve(flush: Bool) -> String {
     var output = ""
     while !pending.isEmpty {
-      // "nn" is special: it is ん when followed by a consonant or at the end,
-      // but the second n starts the next syllable before a vowel/y (e.g.
-      // "konnichiwa" -> こんにちわ, "kanna" -> かんな).
-      if pending == "nn" {
-        if flush {
-          output += "ん"
-          pending = ""
-          continue
-        }
-        break
-      }
-      if pending.count > 2 && pending.hasPrefix("nn") {
-        let chars = Array(pending)
-        let third = chars[2]
-        output += "ん"
-        if "aiueoy".contains(third) {
-          pending = "n" + String(chars.dropFirst(2))
-        } else {
-          pending = String(chars.dropFirst(2))
-        }
-        continue
-      }
       if let rule = table[pending] {
         // e.g. "n" is both ん and a prefix of "na", "ni", ...
         if !flush && prefixes.contains(pending) && rule.pending.isEmpty {

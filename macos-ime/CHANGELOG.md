@@ -5,6 +5,13 @@ are in `AGENTS.md`.
 
 ## 2026-12-28
 
+### `nn` becomes ん at once
+
+- Typing `nn` stayed as `nn` in the preedit until the next key, and a following
+  vowel was taken as the start of the next kana (`wanna` -> わんな). Now `nn`
+  becomes ん immediately, as in Mozc's table: `wann` shows わん and the next key
+  starts a new kana (`wanna` -> わんあ).
+
 ### Notes for coding agents (`f263cbf`)
 
 - Added `AGENTS.md`, so that work can continue with another agent.

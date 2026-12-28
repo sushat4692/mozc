@@ -208,6 +208,16 @@ final class InputControllerTests: XCTestCase {
     type("nihong TAB F10", out: "", marked: "nihong")
   }
 
+  func testNN() {
+    // "nn" is ん at once, so typing another key starts a new kana.
+    type("wann", out: "", marked: "わん")
+    type("wanna", out: "", marked: "わんあ")
+    type("kanna", out: "", marked: "かんあ")
+    type("konnnichiwa", out: "", marked: "こんにちわ")
+    type("n", out: "", marked: "n")
+    type("nn", out: "", marked: "ん")
+  }
+
   func testFunctionKeys() {
     type("konnichiha F10", out: "", marked: "konnichiha")
     type("gakkou F7 RET", out: "ガッコウ")

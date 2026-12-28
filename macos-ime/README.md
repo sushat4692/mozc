@@ -128,8 +128,9 @@ bunsetsu, Shift+Left and Shift+Right resize it. A single bunsetsu has no preview
 
 - Reading-level typo corrections from Mozc's `reading_correction.tsv` are
   compiled into the dictionary as `READING_CORRECTION` tokens.
-- Romaji input handles common confusions such as `nn` before a vowel
-  (`konnichiwa` -> こんにちわ, `kanna` -> かんな).
+- Romaji input follows Mozc's table: `nn` becomes ん immediately, so `wann`
+  shows わん and the next key starts a new kana (`wanna` -> わんあ). To type
+  こんにちは, type `konnnichiha`.
 
 ### User dictionary
 
