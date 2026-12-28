@@ -23,6 +23,9 @@ final class MozcLiteInputController: IMKInputController {
   private let candidatePanel: CandidatePanel
   private var mode: Mode = .composing
   private var asciiMode = false
+  /// True when Shift+letter started ASCII mode, so that it covers one word.
+  /// The Eisu key keeps the mode on across spaces.
+  private var asciiModeEndsAtSpace = false
   private var typed = TypedReading()
   private var reading: String { typed.kana }
   private var segments: [Segment] = []
@@ -103,6 +106,7 @@ final class MozcLiteInputController: IMKInputController {
         commit(text, client: sender)
       }
       asciiMode = true
+      asciiModeEndsAtSpace = false
       return true
     }
 
@@ -118,6 +122,10 @@ final class MozcLiteInputController: IMKInputController {
       }
       if modifiers.contains(.command) || modifiers.contains(.control) {
         return false
+      }
+      if isSpace && asciiModeEndsAtSpace {
+        asciiMode = false
+        return false  // The client inserts the space.
       }
       if isDelete || isSpace || (123...126).contains(keyCode) {
         return false
@@ -151,6 +159,7 @@ final class MozcLiteInputController: IMKInputController {
       })
     {
       asciiMode = true
+      asciiModeEndsAtSpace = true
       insertDirect(chars, client: sender)
       return true
     }

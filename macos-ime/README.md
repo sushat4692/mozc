@@ -101,7 +101,8 @@ opens the full list. Input history is not recorded or learned.
 
 Starting input with Shift + a letter (when no composition is active) enters
 direct ASCII mode: subsequent ASCII letters, digits and symbols are inserted
-as-is without romaji conversion. Press Enter, Tab or Esc to leave ASCII mode.
+as-is without romaji conversion. Press Space, Enter, Tab or Esc to leave ASCII
+mode. When the mode was started with the Eisu key, Space does not leave it.
 
 ### Key bindings (current MVP)
 
