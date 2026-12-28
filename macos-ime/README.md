@@ -35,6 +35,7 @@ macos-ime/
       CandidateFilter.swift   # drops noisy candidates
       CollocationRewriter.swift # prefers known phrases across bunsetsu
       KeyCorrector.swift      # corrects typing mistakes in the reading
+      TypoCorrector.swift     # finds what was meant when one key went wrong
       Predictor.swift         # suggestions while typing
       TypedReading.swift      # typed kana, their keys and the cursor
       LearningStore.swift     # learns the words the user chooses

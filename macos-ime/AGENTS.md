@@ -1,0 +1,87 @@
+# MozcLite
+
+MozcLite is a lightweight Japanese IME for macOS, written only in Swift. It is
+developed on the `macos-ime` branch of this Mozc fork.
+
+- `README.md` describes the features, architecture, build and installation.
+- This file records decisions, their reasons, and what was tried and rejected.
+
+Keep every change inside `macos-ime/`, so that the rest of the repository can
+follow upstream Mozc. `../src` is only read: it provides the dictionary data and
+the code that MozcLite ports.
+
+Update this file and `README.md` when a piece of work is finished. The repository
+is public: do not write personal details or text that someone really typed.
+
+## Out of scope
+
+Do not propose these again.
+
+- **Live conversion**: tried, and it did not suit the user. Conversion starts only
+  when a key asks for it.
+- **Candidates**: number variants, emoji, emoticons, date and time, calculator,
+  fortune, dice and version.
+- In general, leave out whatever is not needed. Staying light comes first.
+
+## Design decisions
+
+### Learning (`LearningStore`)
+
+- Only words the user **chose over the first candidate** affect conversion. When
+  accepted first candidates were preferred too, the evaluation fell from 665/683
+  to 275/683 (as measured at the time).
+- Pairs with the preceding word are learned from every commit.
+- Whole sentences and text typed in letters are never stored.
+- Saving the paused state while the file was still loading once erased the
+  history. A regression test covers this.
+
+### Typo correction (`TypoCorrector`)
+
+- The on-device LLM of macOS (Foundation Models) was rejected: 2-9 seconds per
+  text on an M1, and 2 of 3 answers were unrelated to the input. Only three texts
+  were tried, with one simple prompt.
+- Instead, every text that is one key away is scored by its conversion cost. The
+  parts before and after the change are computed once and shared, which takes 3 ms
+  on average and 27 ms at most.
+- With artificial mistakes in 555 evaluation sentences, 406 were corrected and 80
+  became a different text. 14 of the 555 correct sentences got a needless
+  suggestion.
+- The correction comes first only if letters were left between kana. If it would
+  only drop the letters (`ぷらんbで`), they may be intended, so it comes second.
+- The `もしかして` badge keeps the user from committing a typo unnoticed. That is
+  why it is also shown at the bottom of the window while another bunsetsu is
+  selected.
+- Known weaknesses: `しrない人` becomes 信頼人 and `あbがた` becomes あばた. Only one
+  mistake per text is corrected.
+- `minMargin` and `minCertainMargin` set the thresholds. Compare the figures
+  printed by `TypoTests` before and after changing them.
+
+### Candidate window (`CandidatePanel`)
+
+- It is an `NSPanel` of our own, because the selection in `IMKCandidates` is not
+  predictable.
+- The bunsetsu preview is in this window, because apps draw the underlines of
+  the text being converted differently.
+
+### User dictionary
+
+- The editor is a separate SwiftUI app (`MozcLiteDictionary`), because opening
+  the TSV with the default app started Numbers.
+
+## Testing
+
+- `scripts/test.sh` runs all tests in about 20 seconds. `--filter NAME` selects
+  some of them, and shows the figures they print.
+- To check how a window looks, render its `makeView` to an image.
+- Conversion matches 630 of 636 sentences in `evaluation.tsv`, and the test fails
+  below that. `collocation.txt` consists of phrases from the same set, so the
+  score overstates the accuracy on other text.
+- Conversion itself still makes mistakes, e.g. 雨がフルかもしれない for
+  `あめがふるかもしれない`.
+
+## Open questions
+
+Suggested to the user but not answered. Do not start on them unasked.
+
+- Should Enter, Tab and Esc leave the ASCII mode that the Eisu key started?
+- Should suggestions while typing leave out the conversion of the whole text?
