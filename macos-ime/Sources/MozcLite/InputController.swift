@@ -1,0 +1,594 @@
+import Cocoa
+import InputMethodKit
+
+@objc(MozcLiteInputController)
+final class MozcLiteInputController: IMKInputController {
+  private enum Mode {
+    case composing
+    case converting
+  }
+
+  /// A bunsetsu being converted, or the list of predictions.
+  private struct Segment {
+    var candidates: [Prediction]
+    var index = 0
+    var selected: Prediction { candidates[index] }
+    var reading: String { selected.reading }
+  }
+
+  private let romaji: RomajiConverter
+  private let converter: Converter
+  private let predictor: Predictor
+  private let userDictionary: UserDictionary
+  private let candidatePanel: CandidatePanel
+  private var mode: Mode = .composing
+  private var asciiMode = false
+  private var typed = TypedReading()
+  private var reading: String { typed.kana }
+  private var segments: [Segment] = []
+  private var focusedSegment = 0
+  /// True while `segments` holds predictions, which cannot be resized.
+  private var isPredicting = false
+  private weak var activeClient: AnyObject?
+
+  override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
+    let resources = Bundle.main.resourceURL
+    let romajiURL =
+      resources?.appendingPathComponent("romanji-hiragana.tsv")
+      ?? URL(fileURLWithPath: "/dev/null")
+    let dictURL = resources?.appendingPathComponent("dictionary.mzd")
+    var dictionary: Dictionary? = nil
+    if let dictURL = dictURL, FileManager.default.fileExists(atPath: dictURL.path) {
+      dictionary = Dictionary(url: dictURL)
+    }
+    let userDictionary = UserDictionary()
+
+    self.romaji = RomajiConverter(tsvURL: romajiURL)
+    self.userDictionary = userDictionary
+    let converter = Converter(
+      dictionary: dictionary,
+      userDictionary: userDictionary)
+    self.converter = converter
+    self.predictor = Predictor(converter: converter)
+    self.candidatePanel = CandidatePanel()
+    super.init(server: server, delegate: delegate, client: inputClient)
+    activeClient = inputClient as AnyObject?
+  }
+
+  override func activateServer(_ sender: Any!) {
+    activeClient = sender as AnyObject?
+    resetState()
+  }
+
+  override func deactivateServer(_ sender: Any!) {
+    commitComposition(sender)
+    resetState()
+  }
+
+  override func commitComposition(_ sender: Any!) {
+    let text = takeText()
+    if !text.isEmpty {
+      commit(text, client: sender)
+    }
+    resetState()
+  }
+
+  override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+    activeClient = sender as AnyObject?
+    guard let event = event, event.type == .keyDown else { return false }
+
+    let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    let keyCode = event.keyCode
+    let isReturn = keyCode == 36 || keyCode == 76
+    let isDelete = keyCode == 51 || keyCode == 117
+    let isEscape = keyCode == 53
+    let isSpace = keyCode == 49
+    let isUp = keyCode == 126
+    let isDown = keyCode == 125
+    let isLeft = keyCode == 123
+    let isRight = keyCode == 124
+    let isTab = keyCode == 48
+
+    // JIS Eisu/Kana keys are mode-switching keys, not text input. Some layouts
+    // deliver them with a control character (e.g. ^P); handle them explicitly
+    // as Mozc's KeyCodeMap::isModeSwitchingKey does.
+    if keyCode == 104 {  // kVK_JIS_Kana
+      asciiMode = false
+      return true
+    }
+    if keyCode == 102 {  // kVK_JIS_Eisu
+      let text = takeText()
+      if !text.isEmpty {
+        resetState()
+        commit(text, client: sender)
+      }
+      asciiMode = true
+      return true
+    }
+
+    // Direct ASCII mode, started by Shift+letter from an empty composition.
+    if asciiMode {
+      if isEscape {
+        asciiMode = false
+        return true
+      }
+      if isReturn || isTab {
+        asciiMode = false
+        return false
+      }
+      if modifiers.contains(.command) || modifiers.contains(.control) {
+        return false
+      }
+      if isDelete || isSpace || (123...126).contains(keyCode) {
+        return false
+      }
+      if let chars = event.characters, !chars.isEmpty {
+        if chars.unicodeScalars.allSatisfy({
+          $0.isASCII && $0.value >= 0x20 && $0.value != 0x7F
+        }) {
+          insertDirect(chars, client: sender)
+          return true
+        }
+        asciiMode = false
+      }
+      return false
+    }
+
+    // Let system/application shortcuts pass through.
+    if modifiers.contains(.command) || modifiers.contains(.control) {
+      return false
+    }
+
+    // Shift+letter with no active composition starts direct ASCII input.
+    if mode == .composing, reading.isEmpty, romaji.isEmpty,
+      modifiers.contains(.shift),
+      let chars = event.characters, !chars.isEmpty,
+      chars.unicodeScalars.allSatisfy({
+        $0.isASCII && $0.value >= 0x20 && $0.value != 0x7F
+      }),
+      chars.unicodeScalars.contains(where: {
+        ($0.value >= 0x41 && $0.value <= 0x5A) || ($0.value >= 0x61 && $0.value <= 0x7A)
+      })
+    {
+      asciiMode = true
+      insertDirect(chars, client: sender)
+      return true
+    }
+
+    if let transliteration = Transliteration(keyCode: keyCode) {
+      if reading.isEmpty && romaji.isEmpty { return false }
+      transliterate(transliteration, client: sender)
+      return true
+    }
+    // Other function keys carry private-use characters, not text.
+    if let scalar = event.characters?.unicodeScalars.first,
+      (0xF704...0xF8FF).contains(scalar.value)
+    {
+      return !(reading.isEmpty && romaji.isEmpty)
+    }
+
+    if mode == .converting {
+      return handleConverting(
+        event: event, client: sender, keyCode: keyCode,
+        isReturn: isReturn, isDelete: isDelete, isEscape: isEscape,
+        isSpace: isSpace, isTab: isTab, isShift: modifiers.contains(.shift),
+        isUp: isUp, isDown: isDown, isLeft: isLeft, isRight: isRight)
+    }
+
+    // Composing mode.
+    if isEscape {
+      if reading.isEmpty && romaji.isEmpty { return false }
+      typed.removeAll()
+      _ = romaji.flush()
+      candidatePanel.hide()
+      clearMarked(client: sender)
+      return true
+    }
+    if isDelete {
+      if !reading.isEmpty || !romaji.isEmpty {
+        if !romaji.isEmpty {
+          romaji.backspace()
+        } else {
+          typed.removeLast(romaji: romaji)
+        }
+        updateMarked(client: sender)
+        showSuggestions(client: sender)
+        return true
+      }
+      return false
+    }
+    if isReturn {
+      let text = takeText()
+      if text.isEmpty { return false }
+      typed.removeAll()
+      candidatePanel.hide()
+      commit(text, client: sender)
+      return true
+    }
+    if isSpace {
+      if reading.isEmpty && romaji.isEmpty { return false }
+      startConversion(client: sender)
+      return true
+    }
+    if isTab || isDown {
+      if reading.isEmpty && romaji.isEmpty { return false }
+      startPrediction(client: sender)
+      return true
+    }
+    if isUp || isLeft || isRight {
+      if reading.isEmpty && romaji.isEmpty { return false }
+      return false
+    }
+
+    // Printable characters.
+    if let chars = event.characters, !chars.isEmpty {
+      if chars.unicodeScalars.allSatisfy({ $0.value < 0x20 || $0.value == 0x7F }) {
+        return false
+      }
+      feed(chars)
+      updateMarked(client: sender)
+      showSuggestions(client: sender)
+      return true
+    }
+    return false
+  }
+
+  private func handleConverting(
+    event: NSEvent, client sender: Any?, keyCode: UInt16,
+    isReturn: Bool, isDelete: Bool, isEscape: Bool, isSpace: Bool, isTab: Bool,
+    isShift: Bool, isUp: Bool, isDown: Bool, isLeft: Bool, isRight: Bool
+  ) -> Bool {
+    if isEscape {
+      cancelConversion()
+      updateMarked(client: sender)
+      return true
+    }
+    if isReturn {
+      commitSegments(client: sender)
+      return true
+    }
+    if isSpace || isTab {
+      moveCandidate(by: isShift ? -1 : 1, client: sender)
+      return true
+    }
+    if isDown || isUp {
+      moveCandidate(by: isDown ? 1 : -1, client: sender)
+      return true
+    }
+    if isLeft || isRight {
+      if isShift {
+        resizeSegment(by: isRight ? 1 : -1, client: sender)
+      } else {
+        moveFocus(by: isRight ? 1 : -1, client: sender)
+      }
+      return true
+    }
+    if isDelete {
+      cancelConversion()
+      if !romaji.isEmpty {
+        romaji.backspace()
+      } else if !reading.isEmpty {
+        typed.removeLast(romaji: romaji)
+      }
+      updateMarked(client: sender)
+      return true
+    }
+    // Number selection (1-9) on the current page. Moves on to the next segment
+    // and commits after the last one.
+    if let chars = event.characters, chars.count == 1, let digit = Int(chars), digit >= 1 {
+      let segment = segments[focusedSegment]
+      let pageStart = (segment.index / CandidatePanel.pageSize) * CandidatePanel.pageSize
+      let index = pageStart + digit - 1
+      if index < segment.candidates.count {
+        segments[focusedSegment].index = index
+        if focusedSegment == segments.count - 1 {
+          commitSegments(client: sender)
+        } else {
+          moveFocus(by: 1, client: sender)
+        }
+        return true
+      }
+    }
+    // Any other printable key commits the conversion and starts anew.
+    if let chars = event.characters, !chars.isEmpty {
+      commitSegments(client: sender)
+      feed(chars)
+      updateMarked(client: sender)
+      showSuggestions(client: sender)
+      return true
+    }
+    return false
+  }
+
+  private func feed(_ characters: String) {
+    for character in characters {
+      let result = romaji.feed(character)
+      typed.append(kana: result.kana, keys: result.keys)
+    }
+  }
+
+  private func flushRomaji() {
+    let result = romaji.flush()
+    typed.append(kana: result.kana, keys: result.keys)
+  }
+
+  // MARK: - Conversion
+
+  private var convertedText: String {
+    return segments.map(\.selected.surface).joined()
+  }
+
+  /// The text on screen, with pending romaji resolved.
+  private func takeText() -> String {
+    if mode == .converting { return convertedText }
+    flushRomaji()
+    return reading
+  }
+
+  private func startConversion(client sender: Any?) {
+    flushRomaji()
+    let converted = makeSegments(fixedLengths: [])
+    guard !converted.isEmpty else { return }
+    segments = converted
+    focusedSegment = 0
+    isPredicting = false
+    mode = .converting
+    showConversion(client: sender)
+  }
+
+  private func startPrediction(client sender: Any?) {
+    let predictions = predict(isExplicit: true)
+    guard !predictions.isEmpty else { return }
+    segments = [Segment(candidates: predictions)]
+    focusedSegment = 0
+    isPredicting = true
+    mode = .converting
+    showConversion(client: sender)
+  }
+
+  private func makeSegments(fixedLengths: [Int]) -> [Segment] {
+    return converter.convert(reading, fixedLengths: fixedLengths).map { segment in
+      Segment(
+        candidates: segment.candidates.map {
+          Prediction(reading: segment.reading, surface: $0)
+        })
+    }
+  }
+
+  /// Converts again with the given boundaries, keeping the candidates already
+  /// chosen for the leading segments that did not change.
+  private func reconvert(fixedLengths: [Int], client sender: Any?) {
+    var converted = makeSegments(fixedLengths: fixedLengths)
+    guard !converted.isEmpty else { return }
+    for (index, old) in segments.enumerated() where index < converted.count {
+      guard converted[index].reading == old.reading else { break }
+      converted[index].index = converted[index].candidates.firstIndex(of: old.selected) ?? 0
+    }
+    segments = converted
+    focusedSegment = min(focusedSegment, converted.count - 1)
+    showConversion(client: sender)
+  }
+
+  private func resizeSegment(by delta: Int, client sender: Any?) {
+    guard !isPredicting else { return }
+    let lengths = segments.map { $0.reading.unicodeScalars.count }
+    let newLength = lengths[focusedSegment] + delta
+    let available = lengths[focusedSegment...].reduce(0, +)
+    guard newLength >= 1, newLength <= available else { return }
+    reconvert(fixedLengths: lengths[..<focusedSegment] + [newLength], client: sender)
+  }
+
+  /// F6-F10. While typing, the whole text becomes one segment; during conversion
+  /// only the focused bunsetsu changes.
+  private func transliterate(_ transliteration: Transliteration, client sender: Any?) {
+    if isPredicting { cancelConversion() }
+    if mode == .composing {
+      flushRomaji()
+      segments = makeSegments(fixedLengths: [reading.unicodeScalars.count])
+      guard !segments.isEmpty else { return }
+      focusedSegment = 0
+      mode = .converting
+    }
+    let segment = segments[focusedSegment]
+    let start = segments[..<focusedSegment].reduce(0) {
+      $0 + $1.reading.unicodeScalars.count
+    }
+    let end = start + segment.reading.unicodeScalars.count
+    let result = Prediction(
+      reading: segment.reading,
+      surface: transliteration.apply(
+        reading: segment.reading, typed: typed.keys(in: start..<end, romaji: romaji),
+        current: segment.selected.surface))
+    if let index = segment.candidates.firstIndex(of: result) {
+      segments[focusedSegment].index = index
+    } else {
+      segments[focusedSegment].candidates.append(result)
+      segments[focusedSegment].index = segment.candidates.count
+    }
+    updateMarked(client: sender)
+    candidatePanel.hide()
+  }
+
+  private func moveFocus(by delta: Int, client sender: Any?) {
+    focusedSegment = (focusedSegment + delta + segments.count) % segments.count
+    showConversion(client: sender)
+  }
+
+  private func moveCandidate(by delta: Int, client sender: Any?) {
+    let count = segments[focusedSegment].candidates.count
+    segments[focusedSegment].index = (segments[focusedSegment].index + delta + count) % count
+    showConversion(client: sender)
+  }
+
+  private func cancelConversion() {
+    mode = .composing
+    segments = []
+    focusedSegment = 0
+    isPredicting = false
+    // Predictions can start while romaji is still pending; it is kept.
+    candidatePanel.hide()
+  }
+
+  private func commitSegments(client sender: Any?) {
+    let text = convertedText
+    resetState()
+    commit(text, client: sender)
+  }
+
+  private func showConversion(client sender: Any?) {
+    updateMarked(client: sender)
+    let segment = segments[focusedSegment]
+    let offset = segments[..<focusedSegment].reduce(0) {
+      $0 + $1.selected.surface.utf16.count
+    }
+    candidatePanel.update(
+      candidates: segment.candidates.map(\.surface), selectedIndex: segment.index,
+      characterIndex: offset, client: sender)
+  }
+
+  // MARK: - Prediction
+
+  private func predict(isExplicit: Bool) -> [Prediction] {
+    return predictor.predict(
+      reading: reading, pending: romaji.pending, continuations: romaji.continuations,
+      isExplicit: isExplicit)
+  }
+
+  private func showSuggestions(client sender: Any?) {
+    candidatePanel.update(
+      candidates: predict(isExplicit: false).map(\.surface), selectedIndex: nil,
+      client: sender)
+  }
+
+  // MARK: - Client text
+
+  private func updateMarked(client sender: Any?) {
+    guard let client = sender as? IMKTextInput else { return }
+    let parts =
+      mode == .converting
+      ? segments.map(\.selected.surface) : [reading + romaji.pending]
+    let text = parts.joined()
+    if text.isEmpty {
+      client.setMarkedText(
+        "",
+        selectionRange: NSRange(location: 0, length: 0),
+        replacementRange: NSRange(location: NSNotFound, length: 0))
+      return
+    }
+    // The focused bunsetsu gets a thick underline.
+    let attributed = NSMutableAttributedString()
+    for (index, part) in parts.enumerated() {
+      let isFocused = mode == .converting && index == focusedSegment
+      attributed.append(
+        NSAttributedString(
+          string: part,
+          attributes: [
+            .underlineStyle: (isFocused ? NSUnderlineStyle.thick : .single).rawValue,
+            .underlineColor: isFocused ? NSColor.labelColor : .secondaryLabelColor,
+            .markedClauseSegment: index,
+          ]))
+    }
+    client.setMarkedText(
+      attributed,
+      selectionRange: NSRange(location: text.utf16.count, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+  }
+
+  private func clearMarked(client sender: Any?) {
+    guard let client = sender as? IMKTextInput else { return }
+    client.setMarkedText(
+      "",
+      selectionRange: NSRange(location: 0, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+  }
+
+  private func commit(_ text: String, client sender: Any?) {
+    clearMarked(client: sender)
+    guard let client = sender as? IMKTextInput else { return }
+    client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+  }
+
+  private func insertDirect(_ text: String, client sender: Any?) {
+    clearMarked(client: sender)
+    guard let client = sender as? IMKTextInput else { return }
+    client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+  }
+
+  private func resetState() {
+    mode = .composing
+    asciiMode = false
+    typed.removeAll()
+    _ = romaji.flush()
+    segments = []
+    focusedSegment = 0
+    isPredicting = false
+    candidatePanel.hide()
+    if let client = activeClient {
+      clearMarked(client: client)
+    }
+  }
+
+  // MARK: - User dictionary menu
+
+  override func menu() -> NSMenu! {
+    let menu = NSMenu(title: "MozcLite")
+
+    let openItem = NSMenuItem(
+      title: "ユーザー辞書を開く",
+      action: #selector(openUserDictionary(_:)),
+      keyEquivalent: "")
+    openItem.target = self
+    menu.addItem(openItem)
+
+    let registerItem = NSMenuItem(
+      title: "現在の候補を単語登録",
+      action: #selector(registerCurrentWord(_:)),
+      keyEquivalent: "")
+    registerItem.target = self
+    menu.addItem(registerItem)
+
+    let reloadItem = NSMenuItem(
+      title: "ユーザー辞書を再読み込み",
+      action: #selector(reloadUserDictionary(_:)),
+      keyEquivalent: "")
+    reloadItem.target = self
+    menu.addItem(reloadItem)
+
+    return menu
+  }
+
+  @objc private func openUserDictionary(_ sender: Any?) {
+    userDictionary.ensureFileExists()
+    NSWorkspace.shared.open(userDictionary.fileURL)
+  }
+
+  @objc private func reloadUserDictionary(_ sender: Any?) {
+    userDictionary.reload()
+    refreshConversion()
+  }
+
+  private func refreshConversion() {
+    guard mode == .converting, !isPredicting, let client = activeClient else { return }
+    reconvert(
+      fixedLengths: segments.map { $0.reading.unicodeScalars.count }, client: client)
+  }
+
+  @objc private func registerCurrentWord(_ sender: Any?) {
+    if mode == .composing {
+      flushRomaji()
+    }
+    guard !reading.isEmpty else {
+      NSSound.beep()
+      return
+    }
+    let word =
+      mode == .converting
+      ? segments[focusedSegment].selected : Prediction(reading: reading, surface: reading)
+    userDictionary.add(reading: word.reading, surface: word.surface)
+    if mode == .converting {
+      refreshConversion()
+    } else if let client = activeClient {
+      updateMarked(client: client)
+    }
+  }
+}

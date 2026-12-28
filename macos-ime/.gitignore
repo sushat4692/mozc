@@ -1,0 +1,13 @@
+# SwiftPM / Xcode build output
+.build/
+.swiftpm/
+build/
+DerivedData/
+*.xcuserstate
+
+# Generated dictionary and app bundles
+*.mzd
+*.app/
+
+# macOS
+.DS_Store
