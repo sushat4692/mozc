@@ -6,8 +6,10 @@ struct Prediction {
   let surface: String
   /// Nil when choosing the candidate should not be learned.
   var hint: LearnedWord?
+  var note: String?
 
-  init(reading: String, surface: String, hint: LearnedWord?) {
+  init(reading: String, surface: String, hint: LearnedWord?, note: String? = nil) {
+    self.note = note
     self.reading = reading
     self.surface = surface
     self.hint = hint

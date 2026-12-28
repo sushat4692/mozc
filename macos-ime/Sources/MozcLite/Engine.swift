@@ -13,6 +13,7 @@ final class Engine {
   let learning: LearningStore
   let converter: Converter
   let predictor: Predictor
+  let usages: UsageDictionary
 
   init(resources: URL, userDictionaryURL: URL, learningURL: URL) {
     learning = LearningStore(fileURL: learningURL)
@@ -28,7 +29,14 @@ final class Engine {
       symbols: SymbolTable(
         url: resources.appendingPathComponent("symbol.tsv"),
         orderURL: resources.appendingPathComponent("ordering_rule.txt")),
+      kanji: KanjiTable(
+        url: resources.appendingPathComponent("single_kanji.tsv"),
+        ruleURL: resources.appendingPathComponent("variant_rule.txt"),
+        variantsURL: resources.appendingPathComponent("ivs_variants.tsv")),
       learning: learning)
     predictor = Predictor(converter: converter)
+    usages = UsageDictionary(
+      url: resources.appendingPathComponent("usage_dict.txt"),
+      inflectionURL: resources.appendingPathComponent("cforms.def"))
   }
 }

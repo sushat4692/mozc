@@ -28,7 +28,8 @@ final class MozcLiteInputController: IMKInputController {
   private var previousWord: String?
   private let userDictionary: UserDictionary
   /// Replaced by tests.
-  var candidatePanel: CandidateDisplay = CandidatePanel()
+  var candidatePanel: CandidateDisplay = CandidatePanel(
+    usages: Engine.shared.usages)
   private var mode: Mode = .composing
   private var asciiMode = false
   /// True when Shift+letter started ASCII mode, so that it covers one word.
@@ -400,7 +401,7 @@ final class MozcLiteInputController: IMKInputController {
       segment in
       Segment(
         candidates: segment.options.map {
-          Prediction(reading: segment.reading, surface: $0.text, hint: $0.hint)
+          Prediction(reading: segment.reading, surface: $0.text, hint: $0.hint, note: $0.note)
         })
     }
   }
@@ -497,7 +498,7 @@ final class MozcLiteInputController: IMKInputController {
       $0 + $1.selected.surface.utf16.count
     }
     candidatePanel.update(
-      candidates: segment.candidates.map(\.surface), selectedIndex: segment.index,
+      candidates: segment.candidates, selectedIndex: segment.index,
       characterIndex: offset, client: sender)
   }
 
@@ -512,7 +513,7 @@ final class MozcLiteInputController: IMKInputController {
   private func showSuggestions(client sender: Any?) {
     let predictions = typed.isCursorAtEnd ? predict(isExplicit: false) : []
     candidatePanel.update(
-      candidates: predictions.map(\.surface), selectedIndex: nil, characterIndex: 0,
+      candidates: predictions, selectedIndex: nil, characterIndex: 0,
       client: sender)
   }
 

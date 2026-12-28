@@ -20,6 +20,9 @@ macos-ime/
   Resources/
     romanji-hiragana.tsv      # copied from src/data/preedit
     hiragana-katakana.tsv
+    ivs_variants.tsv          # table from ivs_variants_rewriter.cc
+    Usage/                    # japanese-usage-dictionary 2025-01-25, the version
+                              # Mozc uses, with its BSD license
   Sources/
     MozcLite/
       main.swift              # IMKServer bootstrap
@@ -37,6 +40,9 @@ macos-ime/
       LearningStore.swift     # learns the words the user chooses
       Engine.swift            # data shared by all input controllers
       Transliteration.swift   # F6-F10
+      KanjiTable.swift        # single kanji, variants and English capitalization
+      UsageDictionary.swift   # explanations of homophones
+      UsagePanel.swift        # shows them beside the candidates
       SymbolTable.swift       # symbols by reading
       ScriptType.swift        # character classes
       UserDictionary.swift    # TSV user dictionary (~/Library/Application Support/MozcLite)
@@ -84,6 +90,12 @@ binary-searches readings.
 - offers hiragana/katakana fallbacks at the end
 - offers symbols for readings such as `・・・` (`…`), `ー＞` (`→`) or `こめ` (`※`),
   ported from `symbol_rewriter.cc`
+- offers every kanji with the reading (`さき` -> `﨑`), glyph variants (`葛󠄀城市`)
+  and other capitalizations of English words (`google` -> `Google`), ported from
+  `single_kanji_rewriter.cc`, `ivs_variants_rewriter.cc` and
+  `english_variants_rewriter.cc`
+- `UsagePanel` explains homophones such as 会う and 合う beside the candidates
+  after a pause of 0.5 seconds. Conversion itself does not use this data
 
 ### Prediction
 

@@ -4,6 +4,8 @@ struct ConversionCandidate {
   let text: String
   /// Nil when choosing the candidate should not be learned.
   let hint: LearnedWord?
+  /// Tells apart candidates that look alike, for example "高の異体字".
+  var note: String? = nil
 }
 
 /// A bunsetsu and its conversion candidates.
@@ -22,6 +24,7 @@ final class Converter {
   let userDictionary: UserDictionary?
   private let collocations: CollocationRewriter?
   private let symbols: SymbolTable?
+  private let kanji: KanjiTable?
   let learning: LearningStore?
 
   private static let maxKeyScalars = 24
@@ -35,9 +38,10 @@ final class Converter {
   init(
     dictionary: Dictionary?, userDictionary: UserDictionary? = nil,
     collocations: CollocationRewriter? = nil, symbols: SymbolTable? = nil,
-    learning: LearningStore? = nil
+    kanji: KanjiTable? = nil, learning: LearningStore? = nil
   ) {
     self.symbols = symbols
+    self.kanji = kanji
     self.learning = learning
     self.collocations = collocations
     self.dictionary = dictionary
@@ -98,9 +102,10 @@ final class Converter {
     if fixedLengths.isEmpty { joinSymbols(&readings, &paths) }
     collocations?.rewrite(&paths, dictionary: dictionary)
     applyLearning(&paths, after: previous)
+    let isWholeInput = paths.count == 1
     return zip(readings, paths).map {
       ConversionSegment(
-        reading: $0, options: finalize($1, reading: $0, isWholeInput: readings.count == 1))
+        reading: $0, options: finalize($1, reading: $0, isWholeInput: isWholeInput, after: previous))
     }
   }
 
@@ -191,14 +196,10 @@ final class Converter {
   /// Deduplicates by displayed text and adds Mozc's kana fallbacks
   /// (ImmutableConverter::InsertDummyCandidates).
   private func finalize(
-    _ paths: [PathCandidate], reading: String, isWholeInput: Bool
+    _ paths: [PathCandidate], reading: String, isWholeInput: Bool,
+    after previous: String?
   ) -> [ConversionCandidate] {
-    var result = paths.flatMap { path -> [ConversionCandidate] in
-      let isUserText = path.nodes.contains(where: \.isUserWord)
-      return (isUserText ? [path.text] : widthVariants(path.text)).map {
-        ConversionCandidate(text: $0, hint: path.learnedWord)
-      }
-    }
+    var result = paths.flatMap { candidates(for: $0) }
     if let top = paths.first, !top.functionalKey.isEmpty,
       ScriptType.of(top.contentKey) == .hiragana
     {
@@ -210,13 +211,21 @@ final class Converter {
           hint: word))
     }
     result += kanaCandidates(reading)
+    if ScriptType.of(reading) == .alphabet {
+      result += EnglishVariants.of(Kana.toHalfwidthASCII(reading)).map {
+        ConversionCandidate(text: $0, hint: nil)
+      }
+    }
+    result += (kanji?.lookup(reading) ?? []).map {
+      ConversionCandidate(text: $0, hint: LearnedWord(reading: reading, surface: $0))
+    }
     var seen: Set<String> = []
     result = result.filter { !$0.text.isEmpty && seen.insert($0.text).inserted }
 
     // A symbol chosen for a word like "ほし" is not learned: it must not replace
     // the word in sentences.
     symbols?.insert(into: &result, reading: reading, text: \.text) {
-      ConversionCandidate(text: $0, hint: nil)
+      ConversionCandidate(text: $0, hint: nil, note: $1)
     }
     let key = Kana.toHalfwidthASCII(reading)
     seen = []
@@ -224,29 +233,75 @@ final class Converter {
       userDictionary?.isSuppressed(reading: key, surface: $0.text) != true
         && seen.insert($0.text).inserted
     }
-    guard ScriptType.isSymbols(key) else { return result }
+    let isSymbols = ScriptType.isSymbols(key)
+    result = result.map {
+      var candidate = $0
+      if candidate.note == nil { candidate.note = kanji?.note(for: candidate.text) }
+      guard isSymbols else { return candidate }
+      return ConversionCandidate(
+        text: candidate.text,
+        hint: LearnedWord(reading: key, surface: candidate.text, isCustom: true),
+        note: candidate.note)
+    }
     // Replacing every "・" of a sentence because of one choice would be too much.
-    let canReorder = isWholeInput || key.unicodeScalars.count > 1
-    return symbolCandidates(result, reading: key, learnedFirst: canReorder)
-  }
-
-  /// Candidates for a reading like "・・・", optionally with the one chosen
-  /// last on top.
-  private func symbolCandidates(
-    _ candidates: [ConversionCandidate], reading: String, learnedFirst: Bool
-  ) -> [ConversionCandidate] {
-    var result = candidates.map {
-      ConversionCandidate(
-        text: $0.text, hint: LearnedWord(reading: reading, surface: $0.text, isCustom: true))
-    }
-    guard learnedFirst else { return result }
-    let scores = result.map {
-      learning?.preference(reading: reading, surface: $0.text, after: nil) ?? 0
-    }
-    if let best = scores.max(), best > 0, let index = scores.firstIndex(of: best) {
-      result.insert(result.remove(at: index), at: 0)
+    if isWholeInput || (isSymbols && key.unicodeScalars.count > 1) {
+      moveLearnedFirst(&result, reading: key, after: previous)
     }
     return result
+  }
+
+  /// The texts to show for a path of the lattice.
+  private func candidates(for path: PathCandidate) -> [ConversionCandidate] {
+    let word = path.learnedWord
+    let suffix = Kana.toFullwidthASCII(path.functionalValue)
+    var result: [ConversionCandidate]
+    if ScriptType.of(word.reading) == .hiragana
+      && ScriptType.isEnglishTransliteration(word.surface)
+    {
+      // English for kana is spelled as in the dictionary, in half width.
+      result = [ConversionCandidate(text: word.surface + suffix, hint: word)]
+      let isAcronym =
+        dictionary?.hasPosFlag(path.lid, .uniqueNoun) == true
+        && word.surface == word.surface.uppercased()
+      for variant in isAcronym ? [] : EnglishVariants.of(word.surface) {
+        result.append(
+          ConversionCandidate(
+            text: variant + suffix,
+            hint: LearnedWord(reading: word.reading, surface: variant, isCustom: true)))
+      }
+      result.append(
+        ConversionCandidate(text: Kana.toFullwidthASCII(word.surface) + suffix, hint: word))
+      return result
+    }
+    let isUserText = path.nodes.contains(where: \.isUserWord)
+    result = (isUserText ? [path.text] : widthVariants(path.text)).map {
+      ConversionCandidate(text: $0, hint: word)
+    }
+    if let variant = kanji?.variant(of: word) {
+      result.append(
+        ConversionCandidate(
+          text: variant.surface + suffix,
+          hint: LearnedWord(reading: word.reading, surface: variant.surface, isCustom: true),
+          note: variant.note))
+    }
+    return result
+  }
+
+  /// Moves the candidate the user prefers for exactly this input to the top. It
+  /// may be a symbol or kanji that is not in the dictionary.
+  private func moveLearnedFirst(
+    _ candidates: inout [ConversionCandidate], reading: String, after previous: String?
+  ) {
+    guard let learning = learning else { return }
+    let scores = candidates.map { candidate -> Double in
+      guard candidate.hint?.reading == reading, candidate.hint?.surface == candidate.text else {
+        return 0
+      }
+      return learning.preference(reading: reading, surface: candidate.text, after: previous)
+    }
+    if let best = scores.max(), best > 0, let index = scores.firstIndex(of: best), index > 0 {
+      candidates.insert(candidates.remove(at: index), at: 0)
+    }
   }
 
   private func transitionCost(rid: UInt16, lid: UInt16) -> Int {

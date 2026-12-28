@@ -3,7 +3,7 @@ import InputMethodKit
 
 protocol CandidateDisplay: AnyObject {
   func hide()
-  func update(candidates: [String], selectedIndex: Int?, characterIndex: Int, client: Any?)
+  func update(candidates: [Prediction], selectedIndex: Int?, characterIndex: Int, client: Any?)
 }
 
 /// Lightweight candidate list window implemented directly with AppKit.
@@ -14,12 +14,21 @@ final class CandidatePanel: CandidateDisplay {
   private static let rowHeight: CGFloat = 26
   private static let horizontalPadding: CGFloat = 10
   private static let verticalPadding: CGFloat = 6
+  private static let noteGap: CGFloat = 14
   private static let fontSize: CGFloat = 16
 
   private let panel: NSPanel
-  private let effectView: NSVisualEffectView
+  private let effectView: NSView
+  private let usagePanel: UsagePanel
 
-  init() {
+  init(usages: UsageDictionary) {
+    panel = Self.makePanel()
+    effectView = panel.contentView!
+    usagePanel = UsagePanel(usages: usages)
+  }
+
+  /// A floating window that never takes the focus.
+  static func makePanel() -> NSPanel {
     let panel = NSPanel(
       contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
       styleMask: [.borderless, .nonactivatingPanel],
@@ -45,13 +54,13 @@ final class CandidatePanel: CandidateDisplay {
     effect.layer?.masksToBounds = true
     panel.contentView = effect
 
-    self.panel = panel
-    self.effectView = effect
+    return panel
   }
 
   var isVisible: Bool { panel.isVisible }
 
   func hide() {
+    usagePanel.hide()
     panel.orderOut(nil)
   }
 
@@ -59,7 +68,7 @@ final class CandidatePanel: CandidateDisplay {
   /// text. Without a `selectedIndex` they are shown as suggestions: unnumbered
   /// and with a hint on how to select them.
   func update(
-    candidates: [String], selectedIndex: Int?, characterIndex: Int, client: Any?
+    candidates: [Prediction], selectedIndex: Int?, characterIndex: Int, client: Any?
   ) {
     guard !candidates.isEmpty, candidates.indices.contains(selectedIndex ?? 0) else {
       hide()
@@ -67,34 +76,54 @@ final class CandidatePanel: CandidateDisplay {
     }
 
     let start = ((selectedIndex ?? 0) / Self.pageSize) * Self.pageSize
-    let end = min(candidates.count, start + Self.pageSize)
-    let visibleIndices = Array(start..<end)
+    let visible = Array(candidates[start..<min(candidates.count, start + Self.pageSize)])
+    let selectedRow = selectedIndex.map { $0 - start }
+    let view = Self.makeView(candidates: visible, selectedRow: selectedRow)
+    let size = view.frame.size
+    effectView.subviews.forEach { $0.removeFromSuperview() }
+    panel.setContentSize(size)
+    effectView.addSubview(view)
 
-    for view in effectView.subviews {
-      view.removeFromSuperview()
+    position(size: size, characterIndex: characterIndex, client: client)
+    panel.orderFrontRegardless()
+    if let selected = selectedRow {
+      usagePanel.schedule(
+        words: visible.map(\.hint), selected: selected, beside: panel.frame)
+    } else {
+      usagePanel.hide()
     }
+  }
 
+  /// One page of candidates.
+  static func makeView(candidates: [Prediction], selectedRow: Int?) -> NSView {
     let font = NSFont.systemFont(ofSize: Self.fontSize)
     let attributes: [NSAttributedString.Key: Any] = [.font: font]
     var rowTexts: [String] = []
+    let noteFont = NSFont.systemFont(ofSize: 11)
+    var textWidths: [CGFloat] = []
     var maxWidth: CGFloat = 80
-    for index in visibleIndices {
-      let text =
-        selectedIndex == nil ? candidates[index] : "\(index - start + 1). \(candidates[index])"
-      rowTexts.append(text)
-      let size = (text as NSString).size(withAttributes: attributes)
-      maxWidth = max(maxWidth, size.width)
+    for (index, candidate) in candidates.enumerated() {
+      let text = candidate.surface
+      let rowText =
+        selectedRow == nil ? text : "\(index + 1). \(text)"
+      rowTexts.append(rowText)
+      textWidths.append(ceil((rowText as NSString).size(withAttributes: attributes).width))
+      var rowWidth = textWidths.last!
+      if let note = candidate.note {
+        rowWidth +=
+          Self.noteGap + ceil((note as NSString).size(withAttributes: [.font: noteFont]).width)
+      }
+      maxWidth = max(maxWidth, rowWidth)
     }
 
     let width = min(maxWidth + Self.horizontalPadding * 2, 420)
-    let hintHeight: CGFloat = selectedIndex == nil ? 18 : 0
+    let hintHeight: CGFloat = selectedRow == nil ? 18 : 0
     let height =
-      CGFloat(visibleIndices.count) * Self.rowHeight + Self.verticalPadding * 2 + hintHeight
-    let size = NSSize(width: width, height: height)
-    panel.setContentSize(size)
+      CGFloat(candidates.count) * Self.rowHeight + Self.verticalPadding * 2 + hintHeight
+    let view = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
 
-    for (rowIndex, candidateIndex) in visibleIndices.enumerated() {
-      let isSelected = candidateIndex == selectedIndex
+    for (rowIndex, candidate) in candidates.enumerated() {
+      let isSelected = rowIndex == selectedRow
       let row = NSView(
         frame: NSRect(
           x: 0,
@@ -118,21 +147,31 @@ final class CandidatePanel: CandidateDisplay {
         width: width - Self.horizontalPadding * 2,
         height: 20)
       row.addSubview(label)
-      effectView.addSubview(row)
+      if let text = candidate.note {
+        let note = NSTextField(labelWithString: text)
+        note.font = noteFont
+        note.textColor = isSelected ? .white : .secondaryLabelColor
+        note.lineBreakMode = .byTruncatingTail
+        let x = Self.horizontalPadding + textWidths[rowIndex] + Self.noteGap
+        note.frame = NSRect(
+          x: x, y: (Self.rowHeight - 16) / 2,
+          width: max(0, width - Self.horizontalPadding - x + 4), height: 16)
+        row.addSubview(note)
+        label.frame.size.width = min(label.frame.width, textWidths[rowIndex] + 4)
+      }
+      view.addSubview(row)
     }
 
-    if selectedIndex == nil {
+    if selectedRow == nil {
       let hint = NSTextField(labelWithString: "Tabキーで選択")
       hint.font = .systemFont(ofSize: 11)
       hint.textColor = .secondaryLabelColor
       hint.frame = NSRect(
         x: Self.horizontalPadding, y: Self.verticalPadding,
         width: width - Self.horizontalPadding * 2, height: 16)
-      effectView.addSubview(hint)
+      view.addSubview(hint)
     }
-
-    position(size: size, characterIndex: characterIndex, client: client)
-    panel.orderFrontRegardless()
+    return view
   }
 
   /// IMKBaseline uses the main screen's top-left origin with Y increasing

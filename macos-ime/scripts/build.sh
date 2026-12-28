@@ -45,6 +45,10 @@ cp -R "${IME_DIR}/Resources/Japanese.lproj" "${CONTENTS}/Resources/"
 cp "${DICT_OUT}" "${CONTENTS}/Resources/dictionary.mzd"
 cp "${BUILD_DIR}/user_pos.tsv" "${CONTENTS}/Resources/"
 cp "${DICT_SRC}/collocation.txt" "${CONTENTS}/Resources/"
+cp "${REPO_ROOT}/src/data/single_kanji/"{single_kanji.tsv,variant_rule.txt} \
+  "${REPO_ROOT}/src/data/rules/cforms.def" "${IME_DIR}/Resources/ivs_variants.tsv" \
+  "${IME_DIR}/Resources/Usage/usage_dict.txt" "${CONTENTS}/Resources/"
+cp "${IME_DIR}/Resources/Usage/LICENSE" "${CONTENTS}/Resources/usage_dict_LICENSE"
 cp "${REPO_ROOT}/src/data/symbol/"{symbol.tsv,ordering_rule.txt} "${CONTENTS}/Resources/"
 
 # The user dictionary editor, opened from the input menu.

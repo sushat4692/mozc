@@ -19,6 +19,11 @@ enum TestData {
       imeDirectory.appendingPathComponent("build/user_pos.tsv"),
       imeDirectory.appendingPathComponent("Resources/romanji-hiragana.tsv"),
       dictionaryDirectory.appendingPathComponent("collocation.txt"),
+      imeDirectory.appendingPathComponent("Resources/ivs_variants.tsv"),
+      imeDirectory.appendingPathComponent("Resources/Usage/usage_dict.txt"),
+      dictionaryDirectory.appendingPathComponent("../single_kanji/single_kanji.tsv").standardized,
+      dictionaryDirectory.appendingPathComponent("../single_kanji/variant_rule.txt").standardized,
+      dictionaryDirectory.appendingPathComponent("../rules/cforms.def").standardized,
       dictionaryDirectory.appendingPathComponent("../symbol/symbol.tsv").standardized,
       dictionaryDirectory.appendingPathComponent("../symbol/ordering_rule.txt").standardized,
     ] {

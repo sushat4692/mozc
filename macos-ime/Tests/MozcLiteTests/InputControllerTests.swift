@@ -32,9 +32,9 @@ private final class Client: NSObject, IMKTextInput {
 }
 
 private final class Panel: CandidateDisplay {
-  var candidates: [String] = []
+  var candidates: [Prediction] = []
   func hide() { candidates = [] }
-  func update(candidates: [String], selectedIndex: Int?, characterIndex: Int, client: Any?) {
+  func update(candidates: [Prediction], selectedIndex: Int?, characterIndex: Int, client: Any?) {
     self.candidates = candidates
   }
 }

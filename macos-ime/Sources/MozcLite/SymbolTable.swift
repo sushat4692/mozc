@@ -7,6 +7,7 @@ struct SymbolTable {
   private struct Symbol {
     let value: String
     let description: String
+    let note: String?
     let rank: Int
   }
 
@@ -39,8 +40,10 @@ struct SymbolTable {
       let description = columns.count > 3 ? columns[3] : ""
       if description.contains(Self.hiddenKind) { continue }
       let first = String(columns[1].unicodeScalars.first!)
+      let detail = columns.count > 4 && !columns[4].isEmpty ? "(\(columns[4]))" : ""
       let symbol = Symbol(
         value: columns[1], description: description,
+        note: description.isEmpty ? nil : description + detail,
         rank: ranks[first] ?? ranks.count + Self.legacyCode(first))
       let readings = columns[2].split(separator: " ").map { Self.normalize(String($0)) }
       for reading in Set(readings) { symbols[reading, default: []].append(symbol) }
@@ -71,7 +74,7 @@ struct SymbolTable {
   /// few words, the rest at the end.
   func insert<Candidate>(
     into candidates: inout [Candidate], reading: String, text: (Candidate) -> String,
-    make: (String) -> Candidate
+    make: (_ symbol: String, _ note: String?) -> Candidate
   ) {
     guard let found = symbols[Self.normalize(reading)] else { return }
     var position = min(Self.insertPosition, candidates.count)
@@ -98,7 +101,7 @@ struct SymbolTable {
       }
       break
     }
-    candidates.insert(contentsOf: found[..<promoted].map { make($0.value) }, at: position)
-    candidates += found[promoted...].map { make($0.value) }
+    candidates.insert(contentsOf: found[..<promoted].map { make($0.value, $0.note) }, at: position)
+    candidates += found[promoted...].map { make($0.value, $0.note) }
   }
 }
