@@ -52,13 +52,17 @@ final class MitsumeScorer: MitsumeScoring {
     ropeSin = sin
   }
 
+  static func hasModel(resources: URL) -> Bool {
+    let dir = resources.appendingPathComponent("Mitsume", isDirectory: true)
+    return FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path)
+      && FileManager.default.fileExists(atPath: dir.appendingPathComponent("vocab.json").path)
+      && FileManager.default.fileExists(
+        atPath: dir.appendingPathComponent("model.safetensors").path)
+  }
+
   convenience init?(resources: URL) {
     let directory = resources.appendingPathComponent("Mitsume", isDirectory: true)
-    guard
-      FileManager.default.fileExists(atPath: directory.appendingPathComponent("config.json").path),
-      FileManager.default.fileExists(atPath: directory.appendingPathComponent("vocab.json").path),
-      FileManager.default.fileExists(atPath: directory.appendingPathComponent("model.safetensors").path)
-    else { return nil }
+    guard Self.hasModel(resources: resources) else { return nil }
     do {
       try self.init(directory: directory)
     } catch {

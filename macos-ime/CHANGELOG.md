@@ -46,6 +46,18 @@ are in `AGENTS.md`.
   Context-free evaluation was unsafe (63 broken of 393 `OK:` rows), so it is
   disabled without left context.
 
+## 2026-12-30
+
+### LLM settings window
+
+- Added the `SushISettings` helper app, opened from the input menu as
+  **LLM の設定…**. It shows Mitsume and Nagamochi status (running, starting,
+  stopped, unavailable, error) and has Start/Stop buttons.
+- Added a user-only local control socket in the SushI process and made model
+  start/stop take effect immediately in active input controllers.
+- Manual Stop on Nagamochi persists until Start is pressed; Mitsume releases
+  its model on Stop and reloads it on Start.
+
 ## 2026-12-28
 
 ### Review fixes

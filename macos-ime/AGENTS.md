@@ -144,6 +144,22 @@ Do not propose these again.
   `Resources/Mitsume/Licenses/` (Apache-2.0 for mitsume-engine and the model).
   Tests that need the model skip when `build/mitsume` is absent.
 
+### LLM settings window
+
+- The input menu opens the separate SwiftUI `SushISettings.app` helper. It
+  polls the running input method over `/tmp/SushI-control-<uid>.sock`
+  (user-only, 0600) and can start/stop Mitsume and Nagamochi.
+- `LLMControlServer` starts when `Engine` is created in the real SushI bundle
+  only, so tests do not open a socket. It answers status/start/stop commands
+  on the main thread.
+- Stopping Nagamochi sets a manual-stop flag: normal typing prewarms do not
+  restart it until the settings Start button calls `start()`. Stopping
+  Mitsume clears `Engine.mitsume`; starting reloads the model. The input
+  controller reads `Engine.mitsume`/`Engine.nagamochi` dynamically so
+  start/stop takes effect without recreating controllers.
+- Unstaged runtimes remain 利用不可 with disabled buttons. The helper is
+  signed with the app bundle and copies `LICENSE` and `THIRD_PARTY_NOTICES.md`.
+
 ### English input mode
 
 - The Roman mode is a second mode of the same input method

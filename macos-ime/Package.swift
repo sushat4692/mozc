@@ -13,6 +13,7 @@ let package = Package(
   products: [
     .executable(name: "SushI", targets: ["SushI"]),
     .executable(name: "SushIDictionary", targets: ["SushIDictionary"]),
+    .executable(name: "SushISettings", targets: ["SushISettings"]),
     .executable(name: "sushi-dict", targets: ["sushi-dict"]),
   ],
   targets: [
@@ -28,6 +29,10 @@ let package = Package(
     .executableTarget(
       name: "SushIDictionary",
       path: "Sources/SushIDictionary"
+    ),
+    .executableTarget(
+      name: "SushISettings",
+      path: "Sources/SushISettings"
     ),
     .executableTarget(
       name: "sushi-dict",

@@ -11,10 +11,20 @@ import Foundation
 protocol NagamochiProviding: AnyObject {
   /// Starts loading the model early, without waiting for it.
   func prewarm()
+  /// Explicitly starts (or restarts) the helper process.
+  func start()
+  /// Stops the helper process until `start()` is called again.
+  func stop()
+  /// Current state for the settings window.
+  var runtimeInfo: LLMRuntimeInfo { get }
   /// Asks for a conversion of `reading` with `context`. `completion` is called
   /// on the main thread with nil when there is no usable result.
   func predict(
     reading: String, context: String, completion: @escaping (String?) -> Void)
+}
+
+extension NagamochiProviding {
+  func start() { prewarm() }
 }
 
 /// Prompt formatting and response validation shared by the client and tests.
@@ -125,7 +135,34 @@ final class NagamochiService: NSObject, NagamochiProviding {
   private var apiKey: String?
   private var isReady = false
   private var isStarting = false
+  private var stoppedByUser = false
+  private var lastError: String?
   private var terminateObserver: NSObjectProtocol?
+
+  static func hasRuntime(resources: URL) -> Bool {
+    let directory = resources.appendingPathComponent("Nagamochi", isDirectory: true)
+    return FileManager.default.isExecutableFile(
+      atPath: directory.appendingPathComponent("llama-server").path)
+      && FileManager.default.fileExists(
+        atPath: directory.appendingPathComponent("model-Q5_K_M.gguf").path)
+  }
+
+  var runtimeInfo: LLMRuntimeInfo {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    if isReady {
+      return LLMRuntimeInfo(
+        state: .running, available: true, detail: "llama-server / nagamochi v1 Stage 2 Q5_K_M")
+    }
+    if isStarting {
+      return LLMRuntimeInfo(state: .starting, available: true, detail: "モデルを読み込み中")
+    }
+    if let lastError {
+      return LLMRuntimeInfo(state: .error, available: true, detail: lastError)
+    }
+    return LLMRuntimeInfo(
+      state: .stopped, available: true, detail: stoppedByUser ? "停止中（手動）" : "停止中")
+  }
 
   convenience init?(resources: URL, gpuLayers: Int = 99) {
     self.init(
@@ -162,13 +199,21 @@ final class NagamochiService: NSObject, NagamochiProviding {
 
   func prewarm() {
     stateLock.lock()
-    if isReady || isStarting {
+    if stoppedByUser || isReady || isStarting {
       stateLock.unlock()
       return
     }
     isStarting = true
+    lastError = nil
     stateLock.unlock()
     startQueue.async { [weak self] in self?.startServer() }
+  }
+
+  func start() {
+    stateLock.lock()
+    stoppedByUser = false
+    stateLock.unlock()
+    prewarm()
   }
 
   func predict(
@@ -202,6 +247,8 @@ final class NagamochiService: NSObject, NagamochiProviding {
     apiKey = nil
     isReady = false
     isStarting = false
+    stoppedByUser = true
+    lastError = nil
     stateLock.unlock()
     if let running, running.isRunning {
       running.terminate()
@@ -210,7 +257,7 @@ final class NagamochiService: NSObject, NagamochiProviding {
 
   private func startServer() {
     guard let port = Self.freePort() else {
-      finishStart()
+      finishStart(error: "空きポートを確保できません")
       return
     }
     let key = UUID().uuidString.replacingOccurrences(of: "-", with: "")
@@ -242,13 +289,14 @@ final class NagamochiService: NSObject, NagamochiProviding {
         self.apiKey = nil
         self.isReady = false
         self.isStarting = false
+        if self.lastError == nil { self.lastError = "llama-server が終了しました" }
       }
       self.stateLock.unlock()
     }
     do {
       try child.run()
     } catch {
-      finishStart()
+      finishStart(error: "llama-server を起動できません")
       return
     }
     stateLock.lock()
@@ -262,7 +310,7 @@ final class NagamochiService: NSObject, NagamochiProviding {
     let deadline = Date().addingTimeInterval(30)
     while Date() < deadline {
       if !child.isRunning {
-        finishStart()
+        finishStart(error: "llama-server が終了しました")
         return
       }
       let health = request(path: "/health", body: nil, port: port, key: key, timeout: 0.2)
@@ -284,23 +332,25 @@ final class NagamochiService: NSObject, NagamochiProviding {
           if process === child {
             isReady = true
             isStarting = false
+            lastError = nil
           }
           stateLock.unlock()
           return
         }
         if child.isRunning { child.terminate() }
-        finishStart()
+        finishStart(error: "モデルの読み込みに失敗しました")
         return
       }
       Thread.sleep(forTimeInterval: 0.1)
     }
     if child.isRunning { child.terminate() }
-    finishStart()
+    finishStart(error: "起動がタイムアウトしました")
   }
 
-  private func finishStart() {
+  private func finishStart(error: String? = nil) {
     stateLock.lock()
     isStarting = false
+    if let error { lastError = error }
     stateLock.unlock()
   }
 

@@ -102,7 +102,7 @@ if [[ -f "${MITSUME_DIR}/config.json" && -f "${MITSUME_DIR}/vocab.json" \
   cp -R "${IME_DIR}/Resources/Mitsume/Licenses" "${CONTENTS}/Resources/Mitsume/"
 fi
 
-# The user dictionary editor, opened from the input menu.
+# The user dictionary editor and LLM settings apps, opened from the input menu.
 EDITOR_APP="${CONTENTS}/Helpers/SushIDictionary.app"
 mkdir -p "${EDITOR_APP}/Contents/MacOS" "${EDITOR_APP}/Contents/Resources"
 cp "${BIN_DIR}/SushIDictionary" "${EDITOR_APP}/Contents/MacOS/"
@@ -111,6 +111,14 @@ cp "${ICON_DIR}/SushI.icns" "${BUILD_DIR}/user_pos.tsv" \
   "${EDITOR_APP}/Contents/Resources/"
 cp "${IME_DIR}/LICENSE" "${IME_DIR}/THIRD_PARTY_NOTICES.md" \
   "${EDITOR_APP}/Contents/Resources/"
+
+SETTINGS_APP="${CONTENTS}/Helpers/SushISettings.app"
+mkdir -p "${SETTINGS_APP}/Contents/MacOS" "${SETTINGS_APP}/Contents/Resources"
+cp "${BIN_DIR}/SushISettings" "${SETTINGS_APP}/Contents/MacOS/"
+cp "${IME_DIR}/Resources/Settings/Info.plist" "${SETTINGS_APP}/Contents/"
+cp "${ICON_DIR}/SushI.icns" "${SETTINGS_APP}/Contents/Resources/"
+cp "${IME_DIR}/LICENSE" "${IME_DIR}/THIRD_PARTY_NOTICES.md" \
+  "${SETTINGS_APP}/Contents/Resources/"
 
 # InputMethodKit / LaunchServices expects a signed bundle (ad-hoc is enough
 # for local development), with Info.plist bound into the signature.

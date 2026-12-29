@@ -31,6 +31,7 @@ macos-ime/
                               # Mozc uses, with its BSD license
     Nagamochi/Licenses/       # notices for the optional nagamochi runtime
     Mitsume/Licenses/         # notices for the optional Mitsume model
+    Settings/Info.plist       # helper app bundle metadata
   build (generated)/
     dictionary.mzd            # dictionary, connection, boundary, segmenter
     user_pos.tsv              # user dictionary parts of speech and conjugation
@@ -55,6 +56,8 @@ macos-ime/
       ZeroQueryDecoder.swift  # what may follow the last committed text
       Nagamochi.swift         # optional context-aware candidate (local model)
       Mitsume/                # optional Swift CharLM scorer (Mitsume Nano)
+      LLMRuntime.swift        # runtime status types
+      LLMControlServer.swift  # local socket for the settings helper
       TypedReading.swift      # typed kana, their keys and the cursor
       LearningStore.swift     # learns the words the user chooses
       Engine.swift            # data shared by all input controllers
@@ -71,6 +74,10 @@ macos-ime/
       DictionaryView.swift    # word table and form
       WordImport.swift        # reads files exported by Mozc
       WordList.swift          # reads and writes the TSV, keeping comments
+    SushISettings/         # LLM status/start/stop settings helper (SwiftUI)
+      SettingsApp.swift
+      SettingsModel.swift    # polls the local control socket
+      SettingsView.swift     # status cards and start/stop buttons
     sushi-dict/
       main.swift              # compiles mozc dictionary_oss to MZD4
   scripts/
@@ -222,6 +229,25 @@ bunsetsu, Shift+Left and Shift+Right resize it. A single bunsetsu has no preview
 - Romaji input follows Mozc's table: `nn` becomes ん immediately, so `wann`
   shows わん and the next key starts a new kana (`wanna` -> わんあ). To type
   こんにちは, type `konnnichiha`.
+
+### LLM settings window
+
+The input-source menu has **LLM の設定…**, which opens `SushISettings.app`.
+It shows the current state of Mitsume and Nagamochi (動作中 / 起動中 / 停止中 /
+利用不可 / エラー) and lets you start or stop each runtime without restarting
+SushI.
+
+- The settings app talks to the running input method over a user-only Unix
+  socket (`/tmp/SushI-control-<uid>.sock`, mode 0600). If SushI is not running
+  it reports that it cannot connect.
+- Stopping Nagamochi keeps its child `llama-server` stopped until the Start
+  button is pressed; normal typing no longer auto-starts it.
+- Stopping Mitsume releases its loaded model; it is reloaded on Start and
+  reranking resumes.
+- If a model/runtime was not staged at build time, its card shows 利用不可 and
+  its buttons are disabled.
+- The status window is a separate helper app, like `SushIDictionary`, because
+  an input method cannot reliably host its own editable windows.
 
 ### User dictionary
 

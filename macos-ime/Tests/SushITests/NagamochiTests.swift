@@ -94,8 +94,10 @@ private final class FakeNagamochi: NagamochiProviding {
   var prewarmCount = 0
   var requests: [(reading: String, context: String)] = []
   private var completion: ((String?) -> Void)?
+  var runtimeInfo = LLMRuntimeInfo(state: .stopped, available: true, detail: "test")
 
   func prewarm() { prewarmCount += 1 }
+  func stop() {}
 
   func predict(
     reading: String, context: String, completion: @escaping (String?) -> Void
@@ -251,6 +253,7 @@ final class NagamochiTests: XCTestCase {
     guard let service = NagamochiService(directory: directory) else {
       return XCTFail("missing staged nagamochi runtime")
     }
+    XCTAssertEqual(service.runtimeInfo.state, .stopped)
     service.prewarm()
     let done = expectation(description: "nagamochi result")
     var result: String?
@@ -270,7 +273,11 @@ final class NagamochiTests: XCTestCase {
     }
     tryOnce()
     wait(for: [done], timeout: 20)
+    XCTAssertEqual(service.runtimeInfo.state, .running)
     service.stop()
+    XCTAssertEqual(service.runtimeInfo.state, .stopped)
+    service.prewarm()
+    XCTAssertEqual(service.runtimeInfo.state, .stopped)
     XCTAssertEqual(result, "医師に診てもらう")
   }
 

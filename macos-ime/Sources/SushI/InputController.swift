@@ -32,6 +32,7 @@ final class SushIInputController: IMKInputController {
     var reading: String { selected.reading }
   }
 
+  private let engine: Engine
   private let romaji: RomajiConverter
   private let converter: Converter
   private let predictor: Predictor
@@ -39,9 +40,9 @@ final class SushIInputController: IMKInputController {
   private let learning: LearningStore
   private let typoCorrector: TypoCorrector?
   /// Optional context-aware candidate source (bundled nagamochi model).
-  private let nagamochi: NagamochiProviding?
+  private var nagamochi: NagamochiProviding? { engine.nagamochi }
   /// Optional Swift Mitsume scorer for context-aware reranking.
-  private let mitsume: MitsumeScoring?
+  private var mitsume: MitsumeScoring? { engine.mitsume }
   /// Invalidates responses when the conversion state changes.
   private var nagamochiGeneration = 0
   /// The content word committed last in this text field, for learning which
@@ -68,6 +69,7 @@ final class SushIInputController: IMKInputController {
 
   override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
     let engine = Engine.shared
+    self.engine = engine
     self.romaji = RomajiConverter(tsvURL: engine.romajiTableURL)
     self.userDictionary = engine.userDictionary
     self.converter = engine.converter
@@ -75,8 +77,6 @@ final class SushIInputController: IMKInputController {
     self.zeroQuery = engine.zeroQuery
     self.learning = engine.learning
     self.typoCorrector = engine.typoCorrector
-    self.nagamochi = engine.nagamochi
-    self.mitsume = engine.mitsume
     super.init(server: server, delegate: delegate, client: inputClient)
     activeClient = inputClient as AnyObject?
   }
@@ -957,6 +957,14 @@ final class SushIInputController: IMKInputController {
   override func menu() -> NSMenu! {
     let menu = NSMenu(title: "SushI")
 
+    let settingsItem = NSMenuItem(
+      title: "LLM の設定…",
+      action: #selector(openLLMSettings(_:)),
+      keyEquivalent: "")
+    settingsItem.target = self
+    menu.addItem(settingsItem)
+    menu.addItem(.separator())
+
     let openItem = NSMenuItem(
       title: "ユーザー辞書を編集…",
       action: #selector(openUserDictionary(_:)),
@@ -1015,6 +1023,17 @@ final class SushIInputController: IMKInputController {
     } else {
       Self.clearRequested = Date()
     }
+  }
+
+  @objc private func openLLMSettings(_ sender: Any?) {
+    let settingsApp = Bundle.main.bundleURL.appendingPathComponent(
+      "Contents/Helpers/SushISettings.app")
+    guard FileManager.default.fileExists(atPath: settingsApp.path) else {
+      NSSound.beep()
+      return
+    }
+    NSWorkspace.shared.openApplication(
+      at: settingsApp, configuration: NSWorkspace.OpenConfiguration())
   }
 
   @objc private func openUserDictionary(_ sender: Any?) {
