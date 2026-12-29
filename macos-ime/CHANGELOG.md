@@ -1,9 +1,34 @@
 # Changelog
 
-What was changed in MozcLite and why, newest first. Decisions that still apply
+What was changed in SushI and why, newest first. Decisions that still apply
 are in `AGENTS.md`.
 
 ## 2026-12-28
+
+### Renamed MozcLite to SushI
+
+- Renamed the app and product to SushI, the bundle identifier to
+  `im.sush.inputmethod.SushI`, the dictionary editor to `SushIDictionary`,
+  the dictionary compiler to `sushi-dict`, and the data directory to
+  `~/Library/Application Support/SushI`. Mozc remains in attribution and
+  license notices only.
+
+### License notices
+
+- Added `LICENSE` (BSD 3-Clause, retaining the Mozc copyright notice) and
+  `THIRD_PARTY_NOTICES.md` (IPAdic/NAIST/ICOT, Okinawa Dictionary, Japanese
+  Usage Dictionary, Unicode CLDR).
+- Added copyright headers to source, test and shell files, and installed the
+  license files in the app bundle.
+
+### English input mode
+
+- Added an English input mode (`English (SushI)` / `英数 (SushI)`) so the
+  system English input source is not needed.
+- The Eisu key switches to English and the Kana key switches back to Japanese.
+  In English mode every key is passed through to the application untouched,
+  keeping layout, dead keys, Option combinations and shortcuts native.
+- Switching modes while composing commits the composition first.
 
 ### Zero query, single kanji and English predictions
 

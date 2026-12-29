@@ -9,17 +9,17 @@
 		<string>ja</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>MozcLite ユーザー辞書</string>
+	<string>SushI ユーザー辞書</string>
 	<key>CFBundleExecutable</key>
-	<string>MozcLiteDictionary</string>
+	<string>SushIDictionary</string>
 	<key>CFBundleIconFile</key>
 	<string>product_icon.icns</string>
 	<key>CFBundleIdentifier</key>
-	<string>im.sush.MozcLiteDictionary</string>
+	<string>im.sush.SushIDictionary</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>MozcLite ユーザー辞書</string>
+	<string>SushI ユーザー辞書</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleVersion</key>

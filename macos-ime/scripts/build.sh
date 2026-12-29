@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
+# Copyright 2026 the SushI authors
+# Portions derived from Mozc, Copyright 2010-2021 Google Inc.
+#
+# Licensed under the BSD 3-Clause License. See the LICENSE file.
+# SPDX-License-Identifier: BSD-3-Clause
+
 set -euo pipefail
 
-# Build MozcLite.app (a minimal Swift InputMethodKit IME) using data from
+# Build SushI.app (a minimal Swift InputMethodKit IME) using data from
 # the parent mozc repository.
 #
 # Usage: macos-ime/scripts/build.sh [--rebuild-dict]
@@ -10,7 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IME_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_ROOT="$(cd "${IME_DIR}/.." && pwd)"
 BUILD_DIR="${IME_DIR}/build"
-APP_DIR="${BUILD_DIR}/MozcLite.app"
+APP_DIR="${BUILD_DIR}/SushI.app"
 CONTENTS="${APP_DIR}/Contents"
 DICT_OUT="${BUILD_DIR}/dictionary.mzd"
 DICT_SRC="${REPO_ROOT}/src/data/dictionary_oss"
@@ -29,20 +35,22 @@ if [[ ${REBUILD_DICT} -eq 1 || ! -f "${DICT_OUT}" || ! -f "${BUILD_DIR}/user_pos
   || ! -f "${BUILD_DIR}/zero_query.tsv" || ! -f "${BUILD_DIR}/zero_query_number.tsv" ]]; then
   echo "==> compiling dictionary from ${DICT_SRC}"
   mkdir -p "${BUILD_DIR}"
-  "${BIN_DIR}/mozc-dict" "${DICT_SRC}" "${DICT_OUT}"
+  "${BIN_DIR}/sushi-dict" "${DICT_SRC}" "${DICT_OUT}"
 fi
 
 echo "==> assembling ${APP_DIR}"
 rm -rf "${APP_DIR}"
 mkdir -p "${CONTENTS}/MacOS" "${CONTENTS}/Resources"
-cp "${BIN_DIR}/MozcLite" "${CONTENTS}/MacOS/MozcLite"
+cp "${BIN_DIR}/SushI" "${CONTENTS}/MacOS/SushI"
 cp "${IME_DIR}/Info.plist" "${CONTENTS}/Info.plist"
 cp "${IME_DIR}/Resources/romanji-hiragana.tsv" "${CONTENTS}/Resources/"
 cp "${IME_DIR}/Resources/hiragana-katakana.tsv" "${CONTENTS}/Resources/"
-cp "${IME_DIR}/Resources/hiragana.tiff" "${CONTENTS}/Resources/"
+cp "${IME_DIR}/Resources/hiragana.tiff" "${IME_DIR}/Resources/direct.tiff" "${CONTENTS}/Resources/"
 cp "${IME_DIR}/Resources/product_icon.icns" "${CONTENTS}/Resources/"
 cp -R "${IME_DIR}/Resources/English.lproj" "${CONTENTS}/Resources/"
 cp -R "${IME_DIR}/Resources/Japanese.lproj" "${CONTENTS}/Resources/"
+cp "${IME_DIR}/LICENSE" "${CONTENTS}/Resources/LICENSE.txt"
+cp "${IME_DIR}/THIRD_PARTY_NOTICES.md" "${CONTENTS}/Resources/THIRD_PARTY_NOTICES.txt"
 cp "${DICT_OUT}" "${CONTENTS}/Resources/dictionary.mzd"
 cp "${BUILD_DIR}/user_pos.tsv" "${CONTENTS}/Resources/"
 cp "${DICT_SRC}/collocation.txt" "${DICT_SRC}/collocation_suppression.txt" \
@@ -55,11 +63,13 @@ cp "${IME_DIR}/Resources/Usage/LICENSE" "${CONTENTS}/Resources/usage_dict_LICENS
 cp "${REPO_ROOT}/src/data/symbol/"{symbol.tsv,ordering_rule.txt} "${CONTENTS}/Resources/"
 
 # The user dictionary editor, opened from the input menu.
-EDITOR_APP="${CONTENTS}/Helpers/MozcLiteDictionary.app"
+EDITOR_APP="${CONTENTS}/Helpers/SushIDictionary.app"
 mkdir -p "${EDITOR_APP}/Contents/MacOS" "${EDITOR_APP}/Contents/Resources"
-cp "${BIN_DIR}/MozcLiteDictionary" "${EDITOR_APP}/Contents/MacOS/"
+cp "${BIN_DIR}/SushIDictionary" "${EDITOR_APP}/Contents/MacOS/"
 cp "${IME_DIR}/Resources/Dictionary/Info.plist" "${EDITOR_APP}/Contents/"
 cp "${IME_DIR}/Resources/product_icon.icns" "${BUILD_DIR}/user_pos.tsv" \
+  "${EDITOR_APP}/Contents/Resources/"
+cp "${IME_DIR}/LICENSE" "${IME_DIR}/THIRD_PARTY_NOTICES.md" \
   "${EDITOR_APP}/Contents/Resources/"
 
 # InputMethodKit / LaunchServices expects a signed bundle (ad-hoc is enough

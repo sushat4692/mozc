@@ -1,3 +1,4 @@
-"CFBundleDisplayName" = "MozcLite";
-"CFBundleName" = "MozcLite";
-"com.apple.inputmethod.Japanese" = "ひらがな (MozcLite)";
+"CFBundleDisplayName" = "SushI";
+"CFBundleName" = "SushI";
+"com.apple.inputmethod.Japanese" = "ひらがな (SushI)";
+"com.apple.inputmethod.Roman" = "英数 (SushI)";

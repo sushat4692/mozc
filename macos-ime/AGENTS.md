@@ -1,6 +1,6 @@
-# MozcLite
+# SushI
 
-MozcLite is a lightweight Japanese IME for macOS, written only in Swift. It is
+SushI is a lightweight Japanese IME for macOS, written only in Swift. It is
 developed on the `macos-ime` branch of this Mozc fork.
 
 - `README.md` describes the features, architecture, build and installation.
@@ -9,7 +9,7 @@ developed on the `macos-ime` branch of this Mozc fork.
 
 Keep every change inside `macos-ime/`, so that the rest of the repository can
 follow upstream Mozc. `../src` is only read: it provides the dictionary data and
-the code that MozcLite ports.
+the code that SushI ports.
 
 When a piece of work is finished, add it to `CHANGELOG.md` and update this file and
 `README.md`. The repository is public: do not write personal details or text that
@@ -79,14 +79,27 @@ Do not propose these again.
   so after Mozc's lower-case lookup it tries the original and capitalized forms.
 - `ZeroQueryDecoder` finds continuations for the last committed text. Mozc for
   macOS does not enable zero query; showing a panel after every commit would
-  change the desktop behavior, so MozcLite shows zero query candidates on Tab or
+  change the desktop behavior, so SushI shows zero query candidates on Tab or
   Down when nothing is being composed.
 - Its data is compiled into `zero_query.tsv` and `zero_query_number.tsv` by
-  `mozc-dict`, including emoji, emoticons and symbols (about 320 KB).
+  `sushi-dict`, including emoji, emoticons and symbols (about 320 KB).
 - `collocation_suppression.txt` is read by `CollocationRewriter`; its current
   data is a dummy entry.
 - `a11y_description` data is not included (it has 2 entries and no TalkBack UI),
   and zip code data is not in the repository (it needs Japan Post's CSV files).
+
+### English input mode
+
+- The Roman mode is a second mode of the same input method
+  (`com.apple.inputmethod.Roman`), like Mozc's, so the system English input
+  source can be dropped. Eisu switches to it and Kana switches back.
+- Events in English mode are left to the application. Passing keys through
+  keeps the system keyboard layout, dead keys, Option combinations and secure
+  fields working; inserting characters from the input method would not.
+- Shift+letter stays the separate temporary ASCII mode for one word.
+- The current mode is updated from `setValue(_:forTag:client:)` and, on
+  activation, from `TISCopyCurrentKeyboardInputSource` (only in the real app
+  bundle, so tests do not depend on the selected input source).
 
 ### Candidate window (`CandidatePanel`)
 
@@ -97,8 +110,16 @@ Do not propose these again.
 
 ### User dictionary
 
-- The editor is a separate SwiftUI app (`MozcLiteDictionary`), because opening
+- The editor is a separate SwiftUI app (`SushIDictionary`), because opening
   the TSV with the default app started Numbers.
+
+## License
+
+- SushI is BSD 3-Clause; keep the copyright header in source files and
+  `LICENSE`. `THIRD_PARTY_NOTICES.md` carries the dictionary (IPAdic/NAIST/
+  ICOT/Okinawa), usage dictionary and Unicode CLDR notices. `build.sh` copies
+  them into the app bundle. When adding data from `../src`, check its notice
+  and update `THIRD_PARTY_NOTICES.md`.
 
 ## Testing
 

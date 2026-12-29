@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Copyright 2026 the SushI authors
+# Portions derived from Mozc, Copyright 2010-2021 Google Inc.
+#
+# Licensed under the BSD 3-Clause License. See the LICENSE file.
+# SPDX-License-Identifier: BSD-3-Clause
+
 set -euo pipefail
 
 # Run the tests against the data in macos-ime/build. Nothing is installed, no

@@ -1,4 +1,4 @@
-# MozcLite (macOS Swift IME)
+# SushI (macOS Swift IME)
 
 A minimal, lightweight Japanese IME for macOS written in Swift and built on
 Mozc's open-source dictionary data (`src/data/dictionary_oss`).
@@ -17,6 +17,8 @@ Mozc's open-source dictionary data (`src/data/dictionary_oss`).
 macos-ime/
   Package.swift
   Info.plist                  # IMK bundle metadata (input mode, class names)
+  LICENSE                     # BSD 3-Clause (Mozc and SushI authors)
+  THIRD_PARTY_NOTICES.md      # dictionary, usage and Unicode notices
   Resources/
     romanji-hiragana.tsv      # copied from src/data/preedit
     hiragana-katakana.tsv
@@ -29,7 +31,7 @@ macos-ime/
     zero_query.tsv            # zero query rules, emoji, emoticons, symbols
     zero_query_number.tsv     # zero query number suffixes
   Sources/
-    MozcLite/
+    SushI/
       main.swift              # IMKServer bootstrap
       InputController.swift   # IMKInputController: preedit, candidates, keys
       CandidatePanel.swift    # lightweight AppKit candidate window
@@ -54,23 +56,23 @@ macos-ime/
       UsagePanel.swift        # shows them beside the candidates
       SymbolTable.swift       # symbols by reading
       ScriptType.swift        # character classes
-      UserDictionary.swift    # TSV user dictionary (~/Library/Application Support/MozcLite)
+      UserDictionary.swift    # TSV user dictionary (~/Library/Application Support/SushI)
       Dictionary.swift        # mmap-backed dictionary, connection matrix, POS flags, segmenter (MZD4)
-    MozcLiteDictionary/       # user dictionary editor (SwiftUI, separate app)
+    SushIDictionary/       # user dictionary editor (SwiftUI, separate app)
       DictionaryApp.swift
       DictionaryView.swift    # word table and form
       WordImport.swift        # reads files exported by Mozc
       WordList.swift          # reads and writes the TSV, keeping comments
-    mozc-dict/
+    sushi-dict/
       main.swift              # compiles mozc dictionary_oss to MZD4
   scripts/
-    build.sh                  # builds MozcLite.app + dictionary.mzd
+    build.sh                  # builds SushI.app + dictionary.mzd
     install.sh                # installs to ~/Library/Input Methods
 ```
 
 ### Conversion
 
-`mozc-dict` mirrors Mozc's dictionary build pipeline:
+`sushi-dict` mirrors Mozc's dictionary build pipeline:
 - filters `dictionary*.txt` with `dictionary_filter.tsv`
 - applies `aux_dictionary.tsv`
 - adds `dictionary_manual/words.tsv`, `places.tsv`, `domain.txt`
@@ -150,7 +152,7 @@ bunsetsu, Shift+Left and Shift+Right resize it. A single bunsetsu has no preview
 
 ### User dictionary
 
-- File: `~/Library/Application Support/MozcLite/user_dictionary.tsv`
+- File: `~/Library/Application Support/SushI/user_dictionary.tsv`
 - Format: `reading<TAB>surface<TAB>part of speech<TAB>comment` (UTF-8, lines
   starting with `#` are ignored), the same as Mozc's export. The last two
   columns are optional.
@@ -177,7 +179,7 @@ bunsetsu, Shift+Left and Shift+Right resize it. A single bunsetsu has no preview
 - The preceding word is taken into account, so `ひく` can become `引く` after
   `風邪` and `弾く` after `ピアノ`. The width of digits, letters and symbols is
   remembered as well.
-- File: `~/Library/Application Support/MozcLite/learning.tsv`, plain text that
+- File: `~/Library/Application Support/SushI/learning.tsv`, plain text that
   only your account can read. It holds each converted word with its reading and
   preceding word, a score and the date. Whole sentences, app names, digits and
   text typed in letters are not stored. Nothing is sent anywhere.
@@ -185,19 +187,34 @@ bunsetsu, Shift+Left and Shift+Right resize it. A single bunsetsu has no preview
 - The input menu can pause learning and clear the history (choose it twice
   within 30 seconds).
 
+### English input mode
+
+SushI provides an English input mode (`English (SushI)` /
+`英数 (SushI)`), so that the system English input source is not required.
+It is selected from the input menu or with the JIS Eisu/Kana keys:
+- The Eisu key switches from Japanese to English; the Kana key switches back.
+- In English mode every key is handed to the application untouched, so the
+  keyboard layout, dead keys, Option combinations, shortcuts and Caps Lock work
+  natively.
+- Switching modes while composing commits the composition first.
+
+If secure input or the login screen needs a system keyboard, keep ABC/U.S.
+available; SushI does not run there.
+
 ### Shift + letter
 
 Starting input with Shift + a letter (when no composition is active) enters
-direct ASCII mode: subsequent ASCII letters, digits and symbols are inserted
-as-is without romaji conversion. Press Space, Enter, Tab or Esc to leave ASCII
-mode. When the mode was started with the Eisu key, Space does not leave it.
+temporary direct ASCII mode for one word: subsequent ASCII letters, digits and
+symbols are inserted as-is without romaji conversion. Press Space, Enter, Tab or
+Esc to leave it. This is separate from the English input mode above.
 
 ### Key bindings (current MVP)
 
 | Key | Action |
 | --- | --- |
 | Romaji | compose hiragana (with live preedit) |
-| Shift + letter | direct ASCII input mode |
+| Shift + letter | temporary direct ASCII input (one word) |
+| Eisu / Kana (JIS) | switch between English and Japanese input modes |
 | Space | start conversion / next candidate |
 | Tab / Down (while typing) | choose from predictions |
 | Down / Tab | next candidate |
@@ -218,13 +235,13 @@ mode. When the mode was started with the Eisu key, Space does not leave it.
 Requires Xcode command line tools (Swift 5.9+).
 
 ```sh
-# Build only: macos-ime/build/MozcLite.app
+# Build only: macos-ime/build/SushI.app
 macos-ime/scripts/build.sh
 
-# Build + install to ~/Library/Input Methods/MozcLite.app
+# Build + install to ~/Library/Input Methods/SushI.app
 macos-ime/scripts/install.sh
 
-# Build + system-wide install to /Library/Input Methods/MozcLite.app
+# Build + system-wide install to /Library/Input Methods/SushI.app
 # (uses sudo; use this if the user-level install is not listed)
 macos-ime/scripts/install.sh --system
 ```
@@ -232,7 +249,7 @@ macos-ime/scripts/install.sh --system
 The first build compiles the whole mozc OSS dictionary (~1.28M entries) and
 may take a while. Use `--rebuild-dict` to regenerate it.
 
-After installing, enable **MozcLite** in
+After installing, enable **SushI** in
 System Settings > Keyboard > Input Sources. The install script refreshes the
 input-source cache; if it is not listed yet, log out and back in.
 
@@ -265,8 +282,8 @@ Rebuild and reinstall:
 macos-ime/scripts/install.sh
 ```
 
-`install.sh` copies the new app into `~/Library/Input Methods/MozcLite.app` and
-runs `pkill -x MozcLite` so the next input session starts the new binary.
+`install.sh` copies the new app into `~/Library/Input Methods/SushI.app` and
+runs `pkill -x SushI` so the next input session starts the new binary.
 
 - Usually you can keep using the IME immediately; no need to re-add the input
   source.
@@ -288,17 +305,36 @@ bundle. It is not tracked by git (see `macos-ime/.gitignore`).
 ### Quick manual refresh
 
 ```sh
-pkill -x MozcLite 2>/dev/null || true
+pkill -x SushI 2>/dev/null || true
 # If the input source menu looks stale:
 killall TextInputMenuAgent 2>/dev/null || true
 ```
 
-The process restarts automatically the next time you switch to MozcLite.
+The process restarts automatically the next time you switch to SushI.
+
+## License
+
+SushI is licensed under the BSD 3-Clause License (`LICENSE`), retaining the
+Mozc copyright notice. `THIRD_PARTY_NOTICES.md` lists the other components and
+their license texts:
+
+- Mozc (BSD 3-Clause): ported code and data compiled into the dictionary and
+  resources
+- IPAdic / NAIST / ICOT and the Okinawa Dictionary: dictionary entries in
+  `dictionary.mzd`
+- Japanese Usage Dictionary: `Resources/Usage/usage_dict.txt`
+  (`Resources/Usage/LICENSE`)
+- Unicode CLDR: emoji readings included in `zero_query.tsv`
+
+`build.sh` copies `LICENSE`, `THIRD_PARTY_NOTICES.md` and the usage dictionary
+license into the app bundle, so built copies carry the notices too.
+
+The Mozc name and icons come from Mozc; the BSD license does not grant
+trademark rights. If you publish a renamed or distributed build, replace the
+icon and name as appropriate.
 
 ## Notes
 
-- App name / bundle ID are placeholders (`MozcLite`,
-  `im.sush.inputmethod.MozcLite`).
+- App name / bundle ID are placeholders (`SushI`,
+  `im.sush.inputmethod.SushI`).
   Change `Info.plist`, `Package.swift` and `scripts/` if you rename it.
-- Dictionary data is derived from Mozc and covered by its BSD-3-Clause license
-  (see `../LICENSE`).

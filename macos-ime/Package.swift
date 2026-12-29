@@ -1,35 +1,41 @@
 // swift-tools-version: 5.9
+// Copyright 2026 the SushI authors
+// Portions derived from Mozc, Copyright 2010-2021 Google Inc.
+//
+// Licensed under the BSD 3-Clause License. See the LICENSE file.
+// SPDX-License-Identifier: BSD-3-Clause
+
 import PackageDescription
 
 let package = Package(
-  name: "MozcLite",
+  name: "SushI",
   platforms: [.macOS(.v13)],
   products: [
-    .executable(name: "MozcLite", targets: ["MozcLite"]),
-    .executable(name: "MozcLiteDictionary", targets: ["MozcLiteDictionary"]),
-    .executable(name: "mozc-dict", targets: ["mozc-dict"]),
+    .executable(name: "SushI", targets: ["SushI"]),
+    .executable(name: "SushIDictionary", targets: ["SushIDictionary"]),
+    .executable(name: "sushi-dict", targets: ["sushi-dict"]),
   ],
   targets: [
     .executableTarget(
-      name: "MozcLite",
-      path: "Sources/MozcLite",
+      name: "SushI",
+      path: "Sources/SushI",
       linkerSettings: [
         .linkedFramework("Cocoa"),
         .linkedFramework("InputMethodKit"),
       ]
     ),
     .executableTarget(
-      name: "MozcLiteDictionary",
-      path: "Sources/MozcLiteDictionary"
+      name: "SushIDictionary",
+      path: "Sources/SushIDictionary"
     ),
     .executableTarget(
-      name: "mozc-dict",
-      path: "Sources/mozc-dict"
+      name: "sushi-dict",
+      path: "Sources/sushi-dict"
     ),
     .testTarget(
-      name: "MozcLiteTests",
-      dependencies: ["MozcLite", "MozcLiteDictionary"],
-      path: "Tests/MozcLiteTests"
+      name: "SushITests",
+      dependencies: ["SushI", "SushIDictionary"],
+      path: "Tests/SushITests"
     ),
   ],
   swiftLanguageVersions: [.v5]

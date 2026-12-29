@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ja</string>
 	<key>CFBundleDisplayName</key>
-	<string>MozcLite</string>
+	<string>SushI</string>
 	<key>CFBundleExecutable</key>
-	<string>MozcLite</string>
+	<string>SushI</string>
 	<key>CFBundleIconFile</key>
 	<string>product_icon.icns</string>
 	<key>CFBundleIdentifier</key>
-	<string>im.sush.inputmethod.MozcLite</string>
+	<string>im.sush.inputmethod.SushI</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>MozcLite</string>
+	<string>SushI</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleVersion</key>
@@ -23,15 +23,42 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.1.0</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Based on Mozc dictionary data (BSD-3-Clause)</string>
+	<string>SushI authors. Based on Mozc (Copyright Google Inc.), BSD-3-Clause. See LICENSE and THIRD_PARTY_NOTICES.</string>
 	<key>ComponentInputModeDict</key>
 	<dict>
 		<key>tsInputModeListKey</key>
 		<dict>
+			<key>com.apple.inputmethod.Roman</key>
+			<dict>
+				<key>TISInputSourceID</key>
+				<string>im.sush.inputmethod.SushI.Roman</string>
+				<key>TISIntendedLanguage</key>
+				<string>en</string>
+				<key>tsInputModeAlternateMenuIconFileKey</key>
+				<string>direct.tiff</string>
+				<key>tsInputModeDefaultStateKey</key>
+				<true/>
+				<key>tsInputModeIsVisibleKey</key>
+				<true/>
+				<key>tsInputModeJISKeyboardShortcutKey</key>
+				<integer>3</integer>
+				<key>tsInputModeKeyEquivalentKey</key>
+				<string>;</string>
+				<key>tsInputModeKeyEquivalentModifiersKey</key>
+				<integer>4608</integer>
+				<key>tsInputModeMenuIconFileKey</key>
+				<string>direct.tiff</string>
+				<key>tsInputModePaletteIconFileKey</key>
+				<string>direct.tiff</string>
+				<key>tsInputModePrimaryInScriptKey</key>
+				<true/>
+				<key>tsInputModeScriptKey</key>
+				<string>smRoman</string>
+			</dict>
 			<key>com.apple.inputmethod.Japanese</key>
 			<dict>
 				<key>TISInputSourceID</key>
-				<string>im.sush.inputmethod.MozcLite.Hiragana</string>
+				<string>im.sush.inputmethod.SushI.Hiragana</string>
 				<key>TISIntendedLanguage</key>
 				<string>ja</string>
 				<key>tsInputModeAlternateMenuIconFileKey</key>
@@ -59,16 +86,17 @@
 		<key>tsVisibleInputModeOrderedArrayKey</key>
 		<array>
 			<string>com.apple.inputmethod.Japanese</string>
+			<string>com.apple.inputmethod.Roman</string>
 		</array>
 	</dict>
 	<key>InputMethodConnectionName</key>
-	<string>MozcLite_1_Connection</string>
+	<string>SushI_1_Connection</string>
 	<key>InputMethodServerControllerClass</key>
-	<string>MozcLiteInputController</string>
+	<string>SushIInputController</string>
 	<key>InputMethodServerDataSourceClass</key>
-	<string>MozcLiteInputController</string>
+	<string>SushIInputController</string>
 	<key>InputMethodServerDelegateClass</key>
-	<string>MozcLiteInputController</string>
+	<string>SushIInputController</string>
 	<key>tsInputMethodIconFileKey</key>
 	<string>product_icon.icns</string>
 	<key>LSBackgroundOnly</key>
