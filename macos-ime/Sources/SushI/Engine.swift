@@ -23,6 +23,8 @@ final class Engine {
   let zeroQuery: ZeroQueryDecoder
   let usages: UsageDictionary
   let typoCorrector: TypoCorrector?
+  /// The optional context-aware candidate source, when its runtime is bundled.
+  var nagamochi: NagamochiProviding?
 
   init(resources: URL, userDictionaryURL: URL, learningURL: URL) {
     learning = LearningStore(fileURL: learningURL)
@@ -64,5 +66,6 @@ final class Engine {
     usages = UsageDictionary(
       url: resources.appendingPathComponent("usage_dict.txt"),
       inflectionURL: resources.appendingPathComponent("cforms.def"))
+    nagamochi = NagamochiService(resources: resources)
   }
 }

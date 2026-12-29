@@ -38,6 +38,10 @@ final class SushIInputController: IMKInputController {
   private let zeroQuery: ZeroQueryDecoder
   private let learning: LearningStore
   private let typoCorrector: TypoCorrector?
+  /// Optional context-aware candidate source (bundled nagamochi model).
+  private let nagamochi: NagamochiProviding?
+  /// Invalidates responses when the conversion state changes.
+  private var nagamochiGeneration = 0
   /// The content word committed last in this text field, for learning which
   /// words follow each other.
   private var previousWord: String?
@@ -50,9 +54,6 @@ final class SushIInputController: IMKInputController {
   private var mode: Mode = .composing
   private var scriptMode: ScriptMode = .japanese
   private var asciiMode = false
-  /// True when Shift+letter started ASCII mode, so that it covers one word.
-  /// The Eisu key keeps the mode on across spaces.
-  private var asciiModeEndsAtSpace = false
   private var typed = TypedReading()
   private var reading: String { typed.kana }
   /// What was really typed, while a correction of it is being converted.
@@ -72,6 +73,7 @@ final class SushIInputController: IMKInputController {
     self.zeroQuery = engine.zeroQuery
     self.learning = engine.learning
     self.typoCorrector = engine.typoCorrector
+    self.nagamochi = engine.nagamochi
     super.init(server: server, delegate: delegate, client: inputClient)
     activeClient = inputClient as AnyObject?
   }
@@ -193,7 +195,7 @@ final class SushIInputController: IMKInputController {
       if modifiers.contains(.command) || modifiers.contains(.control) {
         return false
       }
-      if isSpace && asciiModeEndsAtSpace {
+      if isSpace {
         asciiMode = false
         return false  // The client inserts the space.
       }
@@ -229,7 +231,6 @@ final class SushIInputController: IMKInputController {
       })
     {
       asciiMode = true
-      asciiModeEndsAtSpace = true
       insertDirect(chars, client: sender)
       return true
     }
@@ -398,6 +399,7 @@ final class SushIInputController: IMKInputController {
   }
 
   private func feed(_ characters: String) {
+    nagamochi?.prewarm()
     for character in characters {
       insert(romaji.feed(character))
     }
@@ -464,16 +466,84 @@ final class SushIInputController: IMKInputController {
   private func startConversion(client sender: Any?) {
     flushRomaji()
     typed.moveCursorToEnd()
+    let context = leftContext(from: sender)
     let converted = makeCorrectedSegments()
     guard !converted.isEmpty else { return }
     segments = converted
     focusedSegment = 0
     isPredicting = false
     mode = .converting
+    nagamochiGeneration &+= 1
+    let generation = nagamochiGeneration
     showConversion(client: sender)
+    if let context {
+      nagamochi?.prewarm()
+      requestNagamochiCandidate(generation: generation, reading: reading, context: context)
+    }
+  }
+
+  /// Text before the composition, if the client exposes its document range.
+  /// Only the last 40 characters matter to the model.
+  private func leftContext(from sender: Any?) -> String? {
+    guard let client = sender as? IMKTextInput else { return nil }
+    let marked = client.markedRange()
+    guard marked.location != NSNotFound else { return nil }
+    let end = marked.location
+    guard end > 0 else { return nil }
+    let units = min(end, 80)
+    let range = NSRange(location: end - units, length: units)
+    guard let attributed = client.attributedSubstring(from: range) else { return nil }
+    let scalars = Array(attributed.string.unicodeScalars)
+    let tail = String(
+      String.UnicodeScalarView(scalars.suffix(NagamochiProtocol.maxContextCharacters)))
+    return tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : tail
+  }
+
+  private func requestNagamochiCandidate(
+    generation: Int, reading: String, context: String
+  ) {
+    guard let nagamochi else { return }
+    nagamochi.predict(reading: reading, context: context) { [weak self] result in
+      guard let self, let result else { return }
+      if Thread.isMainThread {
+        self.applyNagamochiCandidate(result, generation: generation, reading: reading)
+      } else {
+        DispatchQueue.main.async {
+          self.applyNagamochiCandidate(result, generation: generation, reading: reading)
+        }
+      }
+    }
+  }
+
+  private func applyNagamochiCandidate(
+    _ text: String, generation: Int, reading: String
+  ) {
+    guard generation == nagamochiGeneration, mode == .converting, !isPredicting,
+      !segments.isEmpty, self.reading == reading
+    else { return }
+    let key = NagamochiProtocol.comparisonKey(text)
+    guard !key.isEmpty else { return }
+    let existing = segments.flatMap { $0.candidates.map { NagamochiProtocol.comparisonKey($0.surface) } }
+    let baseline = segments.map { $0.candidates[0].surface }.joined()
+    guard !existing.contains(key), NagamochiProtocol.comparisonKey(baseline) != key else { return }
+
+    var candidate = Prediction(reading: reading, surface: text, hint: nil, note: "AI")
+    candidate.covered = segments.count - 1
+    let panelHasFocus = focusedSegment == 0
+    let selectedSurface = panelHasFocus ? segments[0].selected.surface : nil
+    segments[0].candidates.insert(candidate, at: 1)
+    if panelHasFocus {
+      if let selectedSurface,
+        let index = segments[0].candidates.firstIndex(where: { $0.surface == selectedSurface })
+      {
+        segments[0].index = index
+      }
+      if let client = activeClient { showConversion(client: client) }
+    }
   }
 
   private func startPrediction(client sender: Any?) {
+    nagamochiGeneration &+= 1
     if !typed.isCursorAtEnd {
       flushRomaji()
       typed.moveCursorToEnd()
@@ -493,6 +563,7 @@ final class SushIInputController: IMKInputController {
   /// nothing is being composed.
   private func startZeroQuery(client sender: Any?) -> Bool {
     guard let last = lastCommitted, !last.isEmpty else { return false }
+    nagamochiGeneration &+= 1
     let suggestions = zeroQuery.suggestions(for: last)
     guard !suggestions.isEmpty else { return false }
     segments = [
@@ -574,6 +645,7 @@ final class SushIInputController: IMKInputController {
   /// Converts again with the given boundaries, keeping the candidates already
   /// chosen for the leading segments that did not change.
   private func reconvert(fixedLengths: [Int], client sender: Any?) {
+    nagamochiGeneration &+= 1
     var converted = makeSegments(fixedLengths: fixedLengths)
     guard !converted.isEmpty else { return }
     for (index, old) in segments.enumerated() where index < converted.count {
@@ -600,6 +672,7 @@ final class SushIInputController: IMKInputController {
   /// F6-F10. While typing, the whole text becomes one segment; during conversion
   /// only the focused bunsetsu changes.
   private func transliterate(_ transliteration: Transliteration, client sender: Any?) {
+    nagamochiGeneration &+= 1
     if isPredicting { cancelConversion() }
     if mode == .composing {
       flushRomaji()
@@ -644,6 +717,7 @@ final class SushIInputController: IMKInputController {
   }
 
   private func cancelConversion() {
+    nagamochiGeneration &+= 1
     mode = .composing
     if let uncorrected = uncorrected { typed = uncorrected }
     uncorrected = nil
@@ -765,6 +839,7 @@ final class SushIInputController: IMKInputController {
   }
 
   private func resetState() {
+    nagamochiGeneration &+= 1
     mode = .composing
     asciiMode = false
     typed.removeAll()

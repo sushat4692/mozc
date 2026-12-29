@@ -6,7 +6,8 @@ Mozc's open-source dictionary data (`src/data/dictionary_oss`).
 ## Goals
 
 - macOS only
-- Single Swift process, no Mozc server / protobuf / C++ runtime
+- Single Swift process for conversion; no Mozc server / protobuf. The optional
+  nagamochi candidate runs a small local helper only when its runtime is staged
 - Small binary and low idle memory (dictionary is mmap-backed)
 - Easy to customize and extend
 - No live conversion: text is converted only when a key asks for it
@@ -28,6 +29,7 @@ macos-ime/
     ivs_variants.tsv          # table from ivs_variants_rewriter.cc
     Usage/                    # japanese-usage-dictionary 2025-01-25, the version
                               # Mozc uses, with its BSD license
+    Nagamochi/Licenses/       # notices for the optional nagamochi runtime
   build (generated)/
     dictionary.mzd            # dictionary, connection, boundary, segmenter
     user_pos.tsv              # user dictionary parts of speech and conjugation
@@ -50,6 +52,7 @@ macos-ime/
       SingleKanjiDecoder.swift # single kanji in explicit predictions
       EnglishDecoder.swift    # words with ASCII keys
       ZeroQueryDecoder.swift  # what may follow the last committed text
+      Nagamochi.swift         # optional context-aware candidate (local model)
       TypedReading.swift      # typed kana, their keys and the cursor
       LearningStore.swift     # learns the words the user chooses
       Engine.swift            # data shared by all input controllers
@@ -70,6 +73,7 @@ macos-ime/
       main.swift              # compiles mozc dictionary_oss to MZD4
   scripts/
     build.sh                  # builds SushI.app + dictionary.mzd
+    stage-nagamochi.sh        # stages the optional llama-server + model
     install.sh                # installs to ~/Library/Input Methods
 ```
 
@@ -124,6 +128,37 @@ was committed last (zero query): `ありがとう` -> `ございます`, `30` ->
 `zero_query.def`, `zero_query_number.def`, emoji, emoticons and symbols into
 `zero_query.tsv` and `zero_query_number.tsv`. Mozc for macOS does not enable
 zero query, so it is not shown automatically.
+
+### Context-aware candidate (nagamochi)
+
+If the optional nagamochi runtime is staged into `macos-ime/build/nagamochi`,
+SushI runs a local `llama-server` child process and asks the nagamochi v1 Stage 2
+model for an additional candidate. This is strictly context-only and
+candidate-only:
+
+- The model runs only when the application exposes non-empty text before the
+  current composition (the last 40 characters are sent). Without surrounding
+  text, SushI does not call the model.
+- The normal SushI first candidate and conversion remain unchanged. The model
+  output is inserted as an extra candidate marked `AI`, only when it is valid,
+  non-empty, not truncated, arrives within 250 ms, and differs from existing
+  candidates. Stale responses are discarded when the composition changes.
+- The child server listens only on `127.0.0.1` with an ephemeral port, an
+  ephemeral API key and `--offline`; it is stopped when SushI terminates.
+- The runtime is not stored in Git. Without the staged files, SushI silently
+  works as before.
+
+To stage it (the model SHA-256 is verified by the script):
+
+```sh
+# Build llama.cpp v0.7.0 with the gpt2-small-japanese-char tokenizer patch,
+# then copy llama-server, its dylibs and model-Q5_K_M.gguf:
+macos-ime/scripts/stage-nagamochi.sh /path/to/llama.cpp/build/bin /path/to/model-Q5_K_M.gguf
+macos-ime/scripts/build.sh
+```
+
+Only the last 40 characters of left context are used; right context, session
+history, reference text and live conversion are not included.
 
 ### Bunsetsu preview
 
@@ -275,6 +310,13 @@ nothing, shows no window and does not touch your user dictionary. Note that
 `collocation.txt` consists of phrases from that evaluation set, so the score
 overstates the accuracy on other text.
 
+The optional real-model test runs only when the runtime is staged and
+`SUSHI_NAGAMOCHI_INTEGRATION=1` is set:
+
+```sh
+SUSHI_NAGAMOCHI_INTEGRATION=1 macos-ime/scripts/test.sh --filter NagamochiTests
+```
+
 ## Updating
 
 ### After changing Swift source or Info.plist
@@ -317,6 +359,9 @@ The process restarts automatically the next time you switch to SushI.
 
 ## License
 
+SushI is an unofficial project based on Mozc. It is not affiliated with or
+endorsed by Google.
+
 SushI is licensed under the BSD 3-Clause License (`LICENSE`), retaining the
 Mozc copyright notice. `THIRD_PARTY_NOTICES.md` lists the other components and
 their license texts:
@@ -328,6 +373,9 @@ their license texts:
 - Japanese Usage Dictionary: `Resources/Usage/usage_dict.txt`
   (`Resources/Usage/LICENSE`)
 - Unicode CLDR: emoji readings included in `zero_query.tsv`
+- Optional nagamochi runtime: llama.cpp (MIT), nagamochi v1 Stage 2 model
+  (Apache-2.0), embedded tokenizer (CC BY-SA 4.0); full texts in
+  `Resources/Nagamochi/Licenses/`
 
 `build.sh` copies `LICENSE`, `THIRD_PARTY_NOTICES.md` and the usage dictionary
 license into the app bundle, so built copies carry the notices too.
@@ -337,6 +385,5 @@ The SushI app icon and menu icons are original artwork.
 
 ## Notes
 
-- App name / bundle ID are placeholders (`SushI`,
-  `im.sush.inputmethod.SushI`).
-  Change `Info.plist`, `Package.swift` and `scripts/` if you rename it.
+- App name: `SushI`
+- Bundle ID: `im.sush.inputmethod.SushI`

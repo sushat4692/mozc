@@ -11,11 +11,30 @@ Source code and data in `macos-ime/` are derived from Mozc
 BSD 3-Clause License. See `LICENSE`. This includes the ported converter code
 and the data compiled into `dictionary.mzd`, `user_pos.tsv`, `zero_query.tsv`
 and `zero_query_number.tsv`, as well as the preedit tables, symbol data,
-single-kanji data, variant data, collocation data, icons and other Mozc data
+single-kanji data, variant data, collocation data and other Mozc data
 files.
 
 The Mozc name is from Mozc; the BSD license does not grant trademark rights.
 The SushI app icon and menu icons are original artwork.
+
+## Nagamochi runtime (optional)
+
+When `macos-ime/build/nagamochi` is staged during the build, SushI bundles a
+local llama-server runtime and the nagamochi model as `Resources/Nagamochi`.
+They are not part of the SushI repository and are used only when present.
+
+- **llama.cpp** (https://github.com/ggml-org/llama.cpp), v0.7.0 commit
+  `620d2225cc436ab0b001e3200e590e3b286ef9ab`, with the
+  `gpt2-small-japanese-char` tokenizer patch: MIT License.
+- **nagamochi v1 Stage 2** (`Miwa-Keita/nagamochi-v1-stage2-gguf`, revision
+  `f8c94fb3efe4915b21dddf8bdeafd3a27682d8d4`, `model-Q5_K_M.gguf`), model
+  weights by Miwa-Keita: Apache License 2.0.
+- The embedded tokenizer is the Japanese character-level GPT-2 Small tokenizer
+  from Kyoto University NLP group (`ku-nlp/gpt2-small-japanese-char`), released
+  under Creative Commons Attribution-ShareAlike 4.0 International.
+
+The full notices and license texts are in `Resources/Nagamochi/Licenses/` and
+are copied into the app bundle together with the runtime.
 
 ## Dictionary data (IPAdic / NAIST / ICOT / Okinawa Dictionary)
 

@@ -82,6 +82,15 @@ cp "${REPO_ROOT}/src/data/single_kanji/"{single_kanji.tsv,variant_rule.txt} \
 cp "${IME_DIR}/Resources/Usage/LICENSE" "${CONTENTS}/Resources/usage_dict_LICENSE"
 cp "${REPO_ROOT}/src/data/symbol/"{symbol.tsv,ordering_rule.txt} "${CONTENTS}/Resources/"
 
+# Optional nagamochi runtime. It is not stored in Git; stage it separately with
+# scripts/stage-nagamochi.sh. Without it, SushI simply adds no model candidate.
+NAGAMOCHI_DIR="${NAGAMOCHI_RUNTIME_DIR:-${BUILD_DIR}/nagamochi}"
+if [[ -f "${NAGAMOCHI_DIR}/llama-server" && -f "${NAGAMOCHI_DIR}/model-Q5_K_M.gguf" ]]; then
+  mkdir -p "${CONTENTS}/Resources/Nagamochi"
+  cp -R "${IME_DIR}/Resources/Nagamochi/." "${CONTENTS}/Resources/Nagamochi/"
+  cp -R "${NAGAMOCHI_DIR}/." "${CONTENTS}/Resources/Nagamochi/"
+fi
+
 # The user dictionary editor, opened from the input menu.
 EDITOR_APP="${CONTENTS}/Helpers/SushIDictionary.app"
 mkdir -p "${EDITOR_APP}/Contents/MacOS" "${EDITOR_APP}/Contents/Resources"

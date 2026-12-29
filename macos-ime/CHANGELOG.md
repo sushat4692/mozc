@@ -3,13 +3,43 @@
 What was changed in SushI and why, newest first. Decisions that still apply
 are in `AGENTS.md`.
 
+## 2026-12-30
+
+### Context-aware nagamochi candidate
+
+- Added an optional local nagamochi v1 Stage 2 candidate. It runs only when the
+  client exposes non-empty text before the composition (last 40 characters);
+  SushI's normal first candidate stays unchanged and the model output is added
+  as an extra `AI` candidate.
+- The request runs asynchronously with a 250 ms timeout and is discarded when
+  the composition state changes. Empty, malformed, truncated, duplicate and
+  timed-out responses are ignored. Without the runtime files, nothing changes.
+- Added `Nagamochi.swift` with the local `llama-server` lifecycle, prompt
+  formatting and response validation, plus `scripts/stage-nagamochi.sh` and
+  optional bundling in `build.sh`.
+- Evaluation (fixed beforehand): on 185 context-dependent items, with left
+  context 56 fixed / 7 broken (8.0×; 82.4% of distinct added candidates
+  correct), versus 28 / 28 (1.0×) without context. No-context mode is not
+  invoked, so normal conversion is unaffected. p95 latency was 68.7 ms
+  (Metal), 107.3 ms (2-thread CPU), 131.3 ms (4-thread CPU).
+- Added unit tests for prompt/timeout/response validation, candidate insertion
+  and stale/duplicate responses, plus an opt-in real-runtime integration test.
+  Added MIT / Apache-2.0 / CC-BY-SA-4.0 notices for the optional runtime.
+
 ## 2026-12-28
+
+### Review fixes
+
+- Removed "icons" from the Mozc-derived data list, added the unofficial-project
+  notice, finalized the app name and bundle ID, corrected the menu icon
+  description to nigiri sushi, and removed the redundant asciiModeEndsAtSpace
+  flag.
 
 ### Replaced the app and mode icons
 
 - Added the original SushI app icon (`Resources/SushI.icon`), compiled with
   `actool` into `SushI.icns` and `Assets.car` instead of the Mozc icon.
-- Replaced the menu mode icons with original onigiri icons (`す` and `S`) at
+- Replaced the menu mode icons with original nigiri sushi icons (`す` and `S`) at
   32×32 px and 144 dpi (16×16 pt).
 
 ### Renamed MozcLite to SushI

@@ -88,6 +88,37 @@ Do not propose these again.
 - `a11y_description` data is not included (it has 2 entries and no TalkBack UI),
   and zip code data is not in the repository (it needs Japan Post's CSV files).
 
+### Context-aware candidate (nagamochi)
+
+- The optional local nagamochi model (`nagamochi v1 Stage 2`, Q5_K_M, SHA-256
+  `bac5d6a0e9dd3a110c51b242eb9239f278e1bf8a5747a8611de8b0af9743c05c`) runs in a
+  bundled `llama-server` child process when `build/nagamochi` is staged. The
+  app still works without the runtime; it simply adds no model candidate.
+- Run the model only when the client exposes non-empty text before the
+  composition (last 40 characters from `markedRange`). SushI keeps its first
+  candidate and normal conversion untouched and adds the model output only as
+  an extra candidate marked `AI`. Empty, invalid, truncated, timed-out
+  (>250 ms), or duplicate output is ignored. Requests are asynchronous; stale
+  responses are discarded when the reading or conversion state changes.
+- Adoption thresholds fixed before evaluation: on set B (185 context-dependent
+  items) fixed ≥ 3 × broken; on set A's `OK:` rows broken ≤ 5%; p95 latency
+  ≤ 250 ms. With left context B was 110 both correct, 56 fixed, 7 broken,
+  12 both wrong (8.0×; 56/68 = 82.4% of distinct added candidates correct).
+  Without left context it was 89 / 28 / 28 / 40 (1.0×). A is not invoked in
+  this mode, so normal conversion does not regress. p95 was 68.7 ms on Metal,
+  107.3 ms on 2-thread CPU and 131.3 ms on 4-thread CPU; model load was
+  0.32–1.04 s, first item 43–205 ms and RSS after load 179–232 MB.
+  `collocation.txt` contains evaluation phrases, so A overstates SushI's
+  general accuracy.
+- The model is not stored in Git. Stage it with
+  `scripts/stage-nagamochi.sh`; the build copies it with the MIT, Apache-2.0
+  and CC-BY-SA-4.0 notices in `Resources/Nagamochi/Licenses/`. The optional
+  real-runtime test runs only with `SUSHI_NAGAMOCHI_INTEGRATION=1`.
+- Do not send right context, session history or reference text; those PR
+  features were not evaluated. Do not add live conversion. Mitsume is a
+  separate candidate-reranking idea tracked in issue #2, not part of this
+  feature.
+
 ### English input mode
 
 - The Roman mode is a second mode of the same input method
@@ -106,7 +137,7 @@ Do not propose these again.
 - The app icon is `Resources/SushI.icon` (Icon Composer). `build.sh` compiles it
   with `actool` into `SushI.icns` and `Assets.car` for light/dark appearances.
 - `Resources/hiragana.tiff` (`す`) and `Resources/direct.tiff` (`S`) are
-  original 32×32 menu icons with a cream onigiri body and dark outline so they
+  original 32×32 menu icons with a cream nigiri sushi body and dark outline so they
   read in both light and dark menu bars. They carry 144 dpi metadata so the
   logical size is 16×16 pt, matching the menu bar slot.
 
