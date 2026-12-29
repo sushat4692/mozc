@@ -40,6 +40,8 @@ final class SushIInputController: IMKInputController {
   private let typoCorrector: TypoCorrector?
   /// Optional context-aware candidate source (bundled nagamochi model).
   private let nagamochi: NagamochiProviding?
+  /// Optional Swift Mitsume scorer for context-aware reranking.
+  private let mitsume: MitsumeScoring?
   /// Invalidates responses when the conversion state changes.
   private var nagamochiGeneration = 0
   /// The content word committed last in this text field, for learning which
@@ -74,6 +76,7 @@ final class SushIInputController: IMKInputController {
     self.learning = engine.learning
     self.typoCorrector = engine.typoCorrector
     self.nagamochi = engine.nagamochi
+    self.mitsume = engine.mitsume
     super.init(server: server, delegate: delegate, client: inputClient)
     activeClient = inputClient as AnyObject?
   }
@@ -467,8 +470,11 @@ final class SushIInputController: IMKInputController {
     flushRomaji()
     typed.moveCursorToEnd()
     let context = leftContext(from: sender)
-    let converted = makeCorrectedSegments()
+    var converted = makeCorrectedSegments()
     guard !converted.isEmpty else { return }
+    if let context {
+      converted = rerankWithMitsume(reading: reading, context: context, segments: converted)
+    }
     segments = converted
     focusedSegment = 0
     isPredicting = false
@@ -480,6 +486,98 @@ final class SushIInputController: IMKInputController {
       nagamochi?.prewarm()
       requestNagamochiCandidate(generation: generation, reading: reading, context: context)
     }
+  }
+
+  /// Mitsume may reorder only existing complete conversion paths and cannot
+  /// invent a surface. If scoring fails or the base path wins, keep SushI's
+  /// normal conversion untouched.
+  private func rerankWithMitsume(
+    reading: String, context: String, segments: [Segment]
+  ) -> [Segment] {
+    guard let mitsume, !reading.isEmpty, reading.unicodeScalars.count <= 128 else {
+      return segments
+    }
+    // Do not override a typo correction or the original spelling it offers.
+    if uncorrected != nil
+      || segments.contains(where: { segment in
+        segment.candidates.contains { $0.note == "もしかして" || $0.note == "入力のまま" }
+      })
+    {
+      return segments
+    }
+    let baseText = segments.map { $0.candidates[0].surface }.joined()
+    guard baseText.unicodeScalars.count <= 128 else { return segments }
+    let baseKey = NagamochiProtocol.comparisonKey(baseText)
+    let paths = converter.conversionPaths(reading, limit: 16)
+    // A user-dictionary path is protected from being replaced by the model.
+    if let basePath = paths.first(where: {
+      NagamochiProtocol.comparisonKey($0.text) == baseKey
+    }), basePath.nodes.contains(where: \.isUserWord) {
+      return segments
+    }
+
+    var texts = [baseText]
+    var pathForIndex: [ConversionPath?] = [
+      paths.first(where: { $0.text == baseText }),
+    ]
+    var seen: Set<String> = [baseKey]
+    for path in paths {
+      guard path.text.unicodeScalars.count <= 128 else { continue }
+      let key = NagamochiProtocol.comparisonKey(path.text)
+      guard seen.insert(key).inserted else { continue }
+      texts.append(path.text)
+      pathForIndex.append(path)
+    }
+    guard texts.count >= 2 else { return segments }
+    guard let scores = try? mitsume.scores(context: context, candidates: texts),
+      scores.count == texts.count
+    else { return segments }
+    var best = 0
+    for index in 1..<scores.count where scores[index] > scores[best] {
+      best = index
+    }
+    guard best > 0, let chosen = pathForIndex[best] else { return segments }
+    guard let rebuilt = rebuildSegments(from: chosen, reading: reading) else { return segments }
+    return rebuilt
+  }
+
+  /// Rebuilds bunsetsu segments for a chosen full-reading path, putting the
+  /// path's surface first in each segment.
+  private func rebuildSegments(from path: ConversionPath, reading: String) -> [Segment]? {
+    let breakdown = converter.segmentBreakdown(of: path)
+    guard !breakdown.isEmpty,
+      breakdown.reduce(0, { $0 + $1.length }) == reading.unicodeScalars.count,
+      breakdown.map(\.text).joined() == path.text
+    else { return nil }
+    let rebuilt = converter.convert(
+      reading, fixedLengths: breakdown.map(\.length), after: previousWord
+    ).map { segment in
+      Segment(
+        candidates: segment.options.map {
+          Prediction(reading: segment.reading, surface: $0.text, hint: $0.hint, note: $0.note)
+        })
+    }
+    guard rebuilt.count == breakdown.count else { return nil }
+    var result = rebuilt
+    for (index, part) in breakdown.enumerated() {
+      let key = NagamochiProtocol.comparisonKey(part.text)
+      if let match = result[index].candidates.firstIndex(where: {
+        NagamochiProtocol.comparisonKey($0.surface) == key
+      }) {
+        if match != 0 {
+          let chosen = result[index].candidates.remove(at: match)
+          result[index].candidates.insert(chosen, at: 0)
+        }
+      } else {
+        let readingPart = result[index].reading
+        let word = LearnedWord(reading: readingPart, surface: part.text)
+        result[index].candidates.insert(
+          Prediction(reading: readingPart, surface: part.text, hint: word), at: 0)
+      }
+      result[index].index = 0
+    }
+    guard result.map({ $0.selected.surface }).joined() == path.text else { return nil }
+    return result
   }
 
   /// Text before the composition, if the client exposes its document range.

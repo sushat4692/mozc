@@ -232,6 +232,31 @@ final class Converter {
     return result
   }
 
+  /// Splits a complete conversion path into bunsetsu-sized pieces, using the
+  /// same segmenter boundaries as `convert`.
+  func segmentBreakdown(of path: ConversionPath) -> [(length: Int, text: String)] {
+    guard let dictionary = dictionary, !path.nodes.isEmpty else { return [] }
+    var result: [(length: Int, text: String)] = []
+    var groupStart = 0
+    func append(_ end: Int) {
+      let nodes = Array(path.nodes[groupStart..<end])
+      guard let start = nodes.first, let finish = nodes.last else { return }
+      let text = PathCandidate(
+        nodes: nodes, cost: 0, structureCost: 0, dictionary: dictionary).text
+      result.append((length: finish.end - start.begin, text: text))
+    }
+    for index in 1..<path.nodes.count {
+      let previous = path.nodes[index - 1]
+      let current = path.nodes[index]
+      if dictionary.isBoundary(rid: previous.rid, lid: current.lid) {
+        append(index)
+        groupStart = index
+      }
+    }
+    append(path.nodes.count)
+    return result
+  }
+
   /// Converts `reading` as a whole, for suggestions while typing.
   func convertWhole(_ reading: String, limit: Int) -> [(text: String, cost: Int)] {
     let scalars = Array(reading.unicodeScalars)

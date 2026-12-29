@@ -28,19 +28,23 @@ are in `AGENTS.md`.
 
 ## 2026-12-30
 
-### Mitsume Swift scorer (phase 0)
+### Context-aware Mitsume reranking
 
 - Ported the forward-only `mitsume-v1-nano` CharLM scorer to Swift +
-  Accelerate. Only `config.json`, `vocab.json` and `model.safetensors` are
-  needed; no Rust/ggml runtime, Pruner, dictionary, or reverse model. Scores
-  match the upstream Rust reference within 0.01.
-- Added `Converter.conversionPaths` to enumerate complete reading paths for
-  reranking, with duplicate surfaces removed.
-- Added `scripts/stage-mitsume.sh` and Apache-2.0 notices for the model and
-  mitsume-engine. The scorer is not yet wired into the IME.
-- Preliminary measurement on top-16 paths: context set B gave 41 fixed / 7
-  broken candidates (5.9×; oracle 170/185; p95 82 ms), while context-free
-  evaluation was unsafe (63 broken of 393 `OK:` rows).
+  Accelerate and wired it into normal conversion as a context-only first
+  candidate reranker. Only `config.json`, `vocab.json` and
+  `model.safetensors` are used; no Rust/ggml runtime, Pruner, dictionary or
+  reverse model.
+- Added `Converter.conversionPaths` and `segmentBreakdown` to enumerate
+  complete reading paths and restore bunsetsu boundaries. The base candidate
+  is kept on ties/failures; typo suggestions and user-dictionary base paths
+  are protected; without left context the model is not called.
+- Added `scripts/stage-mitsume.sh` with pinned SHA-256 checks and optional
+  bundling in `build.sh`, plus Apache-2.0 notices.
+- Golden scores match the Rust reference within 0.01. On the fixed context set
+  B with top-16 paths: 41 fixed / 7 broken (5.9×; oracle 170/185; p95 82 ms).
+  Context-free evaluation was unsafe (63 broken of 393 `OK:` rows), so it is
+  disabled without left context.
 
 ## 2026-12-28
 

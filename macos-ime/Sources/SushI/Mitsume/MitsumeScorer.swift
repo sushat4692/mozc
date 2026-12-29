@@ -8,12 +8,17 @@ import Accelerate
 import Darwin
 import Foundation
 
+/// Candidate scoring used by the input controller (fakeable in tests).
+protocol MitsumeScoring: AnyObject {
+  func scores(context: String, candidates: [String]) throws -> [Float]
+}
+
 /// Forward-only CharLM scoring for mitsume-v1-nano.
 ///
 /// A candidate is scored as sum(log P(candidate chars + EOS | prefix)), where
 /// prefix is `<BOS> + context (up to max_context) + <SEP>`. The prefix K/V is
 /// computed once per context and reused for every candidate.
-final class MitsumeScorer {
+final class MitsumeScorer: MitsumeScoring {
   private struct LayerCache {
     var keys: [Float]
     var values: [Float]

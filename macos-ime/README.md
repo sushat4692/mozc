@@ -163,28 +163,37 @@ macos-ime/scripts/build.sh
 Only the last 40 characters of left context are used; right context, session
 history, reference text and live conversion are not included.
 
-### Mitsume scorer (Swift port, evaluation phase)
+### Context-aware reranking (Mitsume)
 
-`Sources/SushI/Mitsume/` contains a Swift port of the forward-only CharLM
-scoring part of mitsume-engine (`mitsume-v1-nano`). It uses only
-`config.json`, `vocab.json` and `model.safetensors` (no `lexicon.dict`,
-`english.dat`, Pruner, lattice, or reverse model), and only Accelerate/CPU
-mathematics. `Converter.conversionPaths` enumerates complete reading paths for
-a reranker.
+`Sources/SushI/Mitsume/` is a Swift port of the forward-only CharLM scoring
+used by mitsume-engine (`mitsume-v1-nano`). It uses only `config.json`,
+`vocab.json` and `model.safetensors` (no `lexicon.dict`, `english.dat`, Pruner,
+lattice or reverse model), with Accelerate/CPU mathematics.
 
-The scorer is not wired into the IME yet. Stage the pinned model for the
-golden test and later integration with:
+When the optional model is staged and the application exposes non-empty text
+before the composition (the last 40 characters), SushI enumerates complete
+reading paths from its own lattice and asks Mitsume to score them. The best
+path becomes the first candidate; its bunsetsu boundaries are restored from
+the path. SushI keeps its base candidate on ties or failures, skips typo
+suggestions, protects user-dictionary base paths, and does not run the model
+without left context. Mitsume cannot create a surface absent from SushI's
+paths.
+
+Staging and building (the model files are not stored in Git):
 
 ```sh
 macos-ime/scripts/stage-mitsume.sh
+macos-ime/scripts/build.sh
 ```
 
-The golden test skips when `build/mitsume` is absent. Preliminary evaluation
-on the fixed context set B with top-16 SushI paths gave 41 fixed and 7 broken
-candidates (both correct 110, both wrong 27; oracle 170/185), with p50 55 ms,
-p95 82 ms and max 116 ms. On evaluation.tsv without context, A `OK:` rows had
-63 broken out of 393 (16%), so blind context-free reranking is not safe; the
-context-only candidate/rerank decision is still open.
+The script downloads the pinned model revision and verifies all three
+SHA-256 hashes. `build.sh` copies the files and Apache-2.0 notices into the app
+when they are present. Preliminary evaluation on the fixed context set B with
+top-16 SushI paths gave 41 fixed and 7 broken candidates (both correct 110,
+both wrong 27; oracle 170/185), with p50 55 ms and p95 82 ms. Context-free
+`evaluation.tsv` was not safe (63 broken of 393 `OK:` rows), so the feature is
+strictly context-only. The real-model tests skip when `build/mitsume` is
+absent.
 
 ### Bunsetsu preview
 

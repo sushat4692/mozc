@@ -25,6 +25,8 @@ final class Engine {
   let typoCorrector: TypoCorrector?
   /// The optional context-aware candidate source, when its runtime is bundled.
   var nagamochi: NagamochiProviding?
+  /// The optional Swift Mitsume candidate reranker, when its model is staged.
+  var mitsume: MitsumeScoring?
 
   init(resources: URL, userDictionaryURL: URL, learningURL: URL) {
     learning = LearningStore(fileURL: learningURL)
@@ -67,5 +69,6 @@ final class Engine {
       url: resources.appendingPathComponent("usage_dict.txt"),
       inflectionURL: resources.appendingPathComponent("cforms.def"))
     nagamochi = NagamochiService(resources: resources)
+    mitsume = MitsumeScorer(resources: resources)
   }
 }

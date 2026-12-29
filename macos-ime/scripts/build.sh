@@ -91,6 +91,17 @@ if [[ -f "${NAGAMOCHI_DIR}/llama-server" && -f "${NAGAMOCHI_DIR}/model-Q5_K_M.gg
   cp -R "${NAGAMOCHI_DIR}/." "${CONTENTS}/Resources/Nagamochi/"
 fi
 
+# Optional Swift Mitsume scorer model. It is not stored in Git; stage it with
+# scripts/stage-mitsume.sh. Without it, SushI skips Mitsume reranking.
+MITSUME_DIR="${BUILD_DIR}/mitsume"
+if [[ -f "${MITSUME_DIR}/config.json" && -f "${MITSUME_DIR}/vocab.json" \
+  && -f "${MITSUME_DIR}/model.safetensors" ]]; then
+  mkdir -p "${CONTENTS}/Resources/Mitsume"
+  cp "${MITSUME_DIR}/config.json" "${MITSUME_DIR}/vocab.json" \
+    "${MITSUME_DIR}/model.safetensors" "${CONTENTS}/Resources/Mitsume/"
+  cp -R "${IME_DIR}/Resources/Mitsume/Licenses" "${CONTENTS}/Resources/Mitsume/"
+fi
+
 # The user dictionary editor, opened from the input menu.
 EDITOR_APP="${CONTENTS}/Helpers/SushIDictionary.app"
 mkdir -p "${EDITOR_APP}/Contents/MacOS" "${EDITOR_APP}/Contents/Resources"
