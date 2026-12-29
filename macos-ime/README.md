@@ -30,6 +30,7 @@ macos-ime/
     Usage/                    # japanese-usage-dictionary 2025-01-25, the version
                               # Mozc uses, with its BSD license
     Nagamochi/Licenses/       # notices for the optional nagamochi runtime
+    Mitsume/Licenses/         # notices for the optional Mitsume model
   build (generated)/
     dictionary.mzd            # dictionary, connection, boundary, segmenter
     user_pos.tsv              # user dictionary parts of speech and conjugation
@@ -53,6 +54,7 @@ macos-ime/
       EnglishDecoder.swift    # words with ASCII keys
       ZeroQueryDecoder.swift  # what may follow the last committed text
       Nagamochi.swift         # optional context-aware candidate (local model)
+      Mitsume/                # optional Swift CharLM scorer (Mitsume Nano)
       TypedReading.swift      # typed kana, their keys and the cursor
       LearningStore.swift     # learns the words the user chooses
       Engine.swift            # data shared by all input controllers
@@ -74,6 +76,7 @@ macos-ime/
   scripts/
     build.sh                  # builds SushI.app + dictionary.mzd
     stage-nagamochi.sh        # stages the optional llama-server + model
+    stage-mitsume.sh          # stages Mitsume Nano config/vocab/model
     install.sh                # installs to ~/Library/Input Methods
 ```
 
@@ -159,6 +162,29 @@ macos-ime/scripts/build.sh
 
 Only the last 40 characters of left context are used; right context, session
 history, reference text and live conversion are not included.
+
+### Mitsume scorer (Swift port, evaluation phase)
+
+`Sources/SushI/Mitsume/` contains a Swift port of the forward-only CharLM
+scoring part of mitsume-engine (`mitsume-v1-nano`). It uses only
+`config.json`, `vocab.json` and `model.safetensors` (no `lexicon.dict`,
+`english.dat`, Pruner, lattice, or reverse model), and only Accelerate/CPU
+mathematics. `Converter.conversionPaths` enumerates complete reading paths for
+a reranker.
+
+The scorer is not wired into the IME yet. Stage the pinned model for the
+golden test and later integration with:
+
+```sh
+macos-ime/scripts/stage-mitsume.sh
+```
+
+The golden test skips when `build/mitsume` is absent. Preliminary evaluation
+on the fixed context set B with top-16 SushI paths gave 41 fixed and 7 broken
+candidates (both correct 110, both wrong 27; oracle 170/185), with p50 55 ms,
+p95 82 ms and max 116 ms. On evaluation.tsv without context, A `OK:` rows had
+63 broken out of 393 (16%), so blind context-free reranking is not safe; the
+context-only candidate/rerank decision is still open.
 
 ### Bunsetsu preview
 
@@ -376,6 +402,8 @@ their license texts:
 - Optional nagamochi runtime: llama.cpp (MIT), nagamochi v1 Stage 2 model
   (Apache-2.0), embedded tokenizer (CC BY-SA 4.0); full texts in
   `Resources/Nagamochi/Licenses/`
+- Optional Mitsume scorer: mitsume-engine (Apache-2.0), mitsume-v1-nano model
+  (Apache-2.0); notices in `Resources/Mitsume/Licenses/`
 
 `build.sh` copies `LICENSE`, `THIRD_PARTY_NOTICES.md` and the usage dictionary
 license into the app bundle, so built copies carry the notices too.

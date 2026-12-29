@@ -20,6 +20,7 @@ let package = Package(
       name: "SushI",
       path: "Sources/SushI",
       linkerSettings: [
+        .linkedFramework("Accelerate"),
         .linkedFramework("Cocoa"),
         .linkedFramework("InputMethodKit"),
       ]

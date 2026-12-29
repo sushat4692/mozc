@@ -40,6 +40,18 @@ final class ConverterTests: XCTestCase {
     XCTAssertEqual(segments.map { $0.candidates[0] }, ["今日は", "いい天気です"])
   }
 
+  func testFullConversionPaths() {
+    let paths = converter.conversionPaths("てれびをみる", limit: 16)
+    XCTAssertGreaterThan(paths.count, 1)
+    XCTAssertEqual(paths.map(\.text).count, Set(paths.map(\.text)).count)
+    XCTAssertEqual(paths.first?.text, converter.top("てれびをみる"))
+    for path in paths {
+      XCTAssertEqual(path.nodes.map(\.key).joined(), "てれびをみる")
+    }
+    XCTAssertTrue(paths.contains { $0.text == "テレビを見る" })
+    XCTAssertTrue(paths.contains { $0.text == "テレビを観る" })
+  }
+
   func testFixedLengths() {
     let segments = converter.convert("ここではきものをぬぐ", fixedLengths: [3])
     XCTAssertEqual(segments.map(\.reading), ["ここで", "は", "きものを", "ぬぐ"])

@@ -36,6 +36,15 @@ They are not part of the SushI repository and are used only when present.
 The full notices and license texts are in `Resources/Nagamochi/Licenses/` and
 are copied into the app bundle together with the runtime.
 
+## Mitsume scorer (optional)
+
+The Swift scorer in `Sources/SushI/Mitsume/` is derived from
+[mitsume-engine](https://github.com/sizumita/mitsume-engine), licensed under
+the Apache License 2.0. When the optional model files are staged, they come
+from `sizumita/mitsume-v1-nano` revision
+`5a215cb9b37b307a8c61a879e15b4e9a82296b9a`, also Apache License 2.0. See
+`Resources/Mitsume/Licenses/NOTICE.md` and `Apache-2.0.txt` for details.
+
 ## Dictionary data (IPAdic / NAIST / ICOT / Okinawa Dictionary)
 
 `dictionary.mzd` is built from `src/data/dictionary_oss/dictionary*.txt` and

@@ -26,6 +26,22 @@ are in `AGENTS.md`.
   and stale/duplicate responses, plus an opt-in real-runtime integration test.
   Added MIT / Apache-2.0 / CC-BY-SA-4.0 notices for the optional runtime.
 
+## 2026-12-30
+
+### Mitsume Swift scorer (phase 0)
+
+- Ported the forward-only `mitsume-v1-nano` CharLM scorer to Swift +
+  Accelerate. Only `config.json`, `vocab.json` and `model.safetensors` are
+  needed; no Rust/ggml runtime, Pruner, dictionary, or reverse model. Scores
+  match the upstream Rust reference within 0.01.
+- Added `Converter.conversionPaths` to enumerate complete reading paths for
+  reranking, with duplicate surfaces removed.
+- Added `scripts/stage-mitsume.sh` and Apache-2.0 notices for the model and
+  mitsume-engine. The scorer is not yet wired into the IME.
+- Preliminary measurement on top-16 paths: context set B gave 41 fixed / 7
+  broken candidates (5.9×; oracle 170/185; p95 82 ms), while context-free
+  evaluation was unsafe (63 broken of 393 `OK:` rows).
+
 ## 2026-12-28
 
 ### Review fixes

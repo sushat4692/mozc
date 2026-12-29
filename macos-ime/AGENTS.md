@@ -119,6 +119,27 @@ Do not propose these again.
   separate candidate-reranking idea tracked in issue #2, not part of this
   feature.
 
+### Mitsume Swift scorer (phase 0)
+
+- `Sources/SushI/Mitsume/` ports only the forward-only `lm.shared` CharLM of
+  `mitsume-v1-nano` (revision `5a215cb...`, model SHA-256 `1033a602...`) to
+  Swift + Accelerate. It uses only `config.json`, `vocab.json` and
+  `model.safetensors`; no Pruner, dictionary, `lexicon.dict`, `english.dat`,
+  CRF, or reverse model. `scripts/stage-mitsume.sh` stages the pinned files
+  under `build/mitsume` and verifies their hashes. Golden scores match the
+  upstream Rust `ExactForwardPlan` within 0.01.
+- `Converter.conversionPaths` enumerates complete reading paths (best first,
+  deduplicated by surface) for reranking; the normal converter is unchanged.
+- Preliminary fixed-set results with top-16 paths: context set B (185 items)
+  gave 110 both correct, 41 fixed, 7 broken (5.9×), 27 both wrong; oracle
+  170/185. Latency was p50 55 ms, p95 82 ms, max 116 ms on this machine.
+  Context-free evaluation A `OK:` (393 rows) had 63 broken (16.0%), over the
+  5% safety limit, so do not rerank without context. The context-only
+  candidate/rerank choice (A or B) and IME integration are still pending.
+- Do not add Rust/ggml or a runtime process for Mitsume; keep it Swift-only.
+  Model files are not stored in Git; license notices are in
+  `Resources/Mitsume/Licenses/` (Apache-2.0 for mitsume-engine and the model).
+
 ### English input mode
 
 - The Roman mode is a second mode of the same input method

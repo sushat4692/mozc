@@ -22,6 +22,25 @@ struct ConversionSegment {
   var candidates: [String] { options.map(\.text) }
 }
 
+/// A full-reading conversion path from the lattice.
+struct ConversionPath {
+  let text: String
+  let nodes: [LatticeNode]
+  let cost: Int
+}
+
+private final class FullPathState {
+  let node: LatticeNode
+  let previous: FullPathState?
+  let cost: Int
+
+  init(node: LatticeNode, previous: FullPathState?, cost: Int) {
+    self.node = node
+    self.previous = previous
+    self.cost = cost
+  }
+}
+
 /// Kana-kanji converter ported from Mozc's ImmutableConverter: builds a word
 /// lattice, finds the best path, splits it into bunsetsu with the segmenter
 /// rules and lists filtered n-best candidates for each of them.
@@ -140,6 +159,77 @@ final class Converter {
       }
       begin += 1
     }
+  }
+
+  /// Enumerates whole-reading paths from the lattice, best first, for a
+  /// reranker such as Mitsume. Unlike `convertWhole`, every path covers the
+  /// complete reading, and duplicate surfaces are removed.
+  func conversionPaths(_ reading: String, limit: Int = 16) -> [ConversionPath] {
+    let scalars = Array(reading.unicodeScalars)
+    guard !scalars.isEmpty, let dictionary = dictionary else { return [] }
+    let lattice = makeLattice(scalars, dictionary: dictionary, fixedEnds: [])
+    let keep = max(1, limit)
+    let bosState = FullPathState(node: lattice.bos, previous: nil, cost: 0)
+    var statesByNode: [ObjectIdentifier: [FullPathState]] = [:]
+    var seenTexts: Set<String> = []
+
+    func insert(_ state: FullPathState, into node: LatticeNode) {
+      let key = ObjectIdentifier(node)
+      var states = statesByNode[key] ?? []
+      // Keep the list sorted and bounded per node. Future transition costs
+      // depend only on the node's rid, so the best K prefixes per node are
+      // enough to produce the best K full paths.
+      if states.count >= keep, let last = states.last, state.cost >= last.cost { return }
+      var index = states.count
+      while index > 0 && states[index - 1].cost > state.cost { index -= 1 }
+      states.insert(state, at: index)
+      if states.count > keep { states.removeLast() }
+      statesByNode[key] = states
+    }
+
+    let count = scalars.count
+    for position in 0...count {
+      let leftNodes = lattice.endNodes[position]
+      guard !leftNodes.isEmpty else { continue }
+      let leftStates: [[FullPathState]] = leftNodes.map { left in
+        if left.kind == .bos { return [bosState] }
+        return statesByNode[ObjectIdentifier(left)] ?? []
+      }
+      guard leftStates.contains(where: { !$0.isEmpty }) else { continue }
+      let rightNodes = lattice.beginNodes[position]
+      for right in rightNodes {
+        for (leftIndex, left) in leftNodes.enumerated() {
+          let states = leftStates[leftIndex]
+          if states.isEmpty { continue }
+          let transitionCost = transitionCost(rid: left.rid, lid: right.lid)
+          for state in states {
+            let cost = state.cost + transitionCost + right.wcost
+            insert(FullPathState(node: right, previous: state, cost: cost), into: right)
+          }
+        }
+      }
+    }
+
+    let eosStates = statesByNode[ObjectIdentifier(lattice.eos)] ?? []
+    var result: [ConversionPath] = []
+    for state in eosStates {
+      var nodes: [LatticeNode] = []
+      var cursor: FullPathState? = state.previous
+      while let current = cursor {
+        if current.node.kind == .bos { break }
+        if current.node.kind != .eos { nodes.append(current.node) }
+        cursor = current.previous
+      }
+      nodes.reverse()
+      guard !nodes.isEmpty else { continue }
+      let candidate = PathCandidate(
+        nodes: nodes, cost: state.cost, structureCost: 0, dictionary: dictionary)
+      let text = candidate.text
+      guard !text.isEmpty, seenTexts.insert(text).inserted else { continue }
+      result.append(ConversionPath(text: text, nodes: nodes, cost: state.cost))
+      if result.count >= keep { break }
+    }
+    return result
   }
 
   /// Converts `reading` as a whole, for suggestions while typing.
