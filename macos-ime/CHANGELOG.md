@@ -5,6 +5,13 @@ are in `AGENTS.md`.
 
 ## 2026-12-28
 
+### Replaced the app and mode icons
+
+- Added the original SushI app icon (`Resources/SushI.icon`), compiled with
+  `actool` into `SushI.icns` and `Assets.car` instead of the Mozc icon.
+- Replaced the menu mode icons with original onigiri icons (`す` and `S`) at
+  32×32 px and 144 dpi (16×16 pt).
+
 ### Renamed MozcLite to SushI
 
 - Renamed the app and product to SushI, the bundle identifier to

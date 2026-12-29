@@ -14,9 +14,8 @@ and `zero_query_number.tsv`, as well as the preedit tables, symbol data,
 single-kanji data, variant data, collocation data, icons and other Mozc data
 files.
 
-The Mozc name and its icons are from Mozc; the BSD license does not grant
-trademark rights. Replace the name or icons as appropriate for a published
-package.
+The Mozc name is from Mozc; the BSD license does not grant trademark rights.
+The SushI app icon and menu icons are original artwork.
 
 ## Dictionary data (IPAdic / NAIST / ICOT / Okinawa Dictionary)
 

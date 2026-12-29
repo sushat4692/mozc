@@ -20,8 +20,11 @@ macos-ime/
   LICENSE                     # BSD 3-Clause (Mozc and SushI authors)
   THIRD_PARTY_NOTICES.md      # dictionary, usage and Unicode notices
   Resources/
+    SushI.icon                # Icon Composer document for the app icon
     romanji-hiragana.tsv      # copied from src/data/preedit
     hiragana-katakana.tsv
+    hiragana.tiff             # menu icon for Japanese mode (す)
+    direct.tiff               # menu icon for English mode (S)
     ivs_variants.tsv          # table from ivs_variants_rewriter.cc
     Usage/                    # japanese-usage-dictionary 2025-01-25, the version
                               # Mozc uses, with its BSD license
@@ -329,9 +332,8 @@ their license texts:
 `build.sh` copies `LICENSE`, `THIRD_PARTY_NOTICES.md` and the usage dictionary
 license into the app bundle, so built copies carry the notices too.
 
-The Mozc name and icons come from Mozc; the BSD license does not grant
-trademark rights. If you publish a renamed or distributed build, replace the
-icon and name as appropriate.
+The Mozc name comes from Mozc; the BSD license does not grant trademark rights.
+The SushI app icon and menu icons are original artwork.
 
 ## Notes
 

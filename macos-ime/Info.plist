@@ -9,7 +9,9 @@
 	<key>CFBundleExecutable</key>
 	<string>SushI</string>
 	<key>CFBundleIconFile</key>
-	<string>product_icon.icns</string>
+	<string>SushI</string>
+	<key>CFBundleIconName</key>
+	<string>SushI</string>
 	<key>CFBundleIdentifier</key>
 	<string>im.sush.inputmethod.SushI</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -98,7 +100,7 @@
 	<key>InputMethodServerDelegateClass</key>
 	<string>SushIInputController</string>
 	<key>tsInputMethodIconFileKey</key>
-	<string>product_icon.icns</string>
+	<string>SushI.icns</string>
 	<key>LSBackgroundOnly</key>
 	<true/>
 	<key>LSUIElement</key>

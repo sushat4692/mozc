@@ -101,6 +101,15 @@ Do not propose these again.
   activation, from `TISCopyCurrentKeyboardInputSource` (only in the real app
   bundle, so tests do not depend on the selected input source).
 
+### Icons
+
+- The app icon is `Resources/SushI.icon` (Icon Composer). `build.sh` compiles it
+  with `actool` into `SushI.icns` and `Assets.car` for light/dark appearances.
+- `Resources/hiragana.tiff` (`す`) and `Resources/direct.tiff` (`S`) are
+  original 32×32 menu icons with a cream onigiri body and dark outline so they
+  read in both light and dark menu bars. They carry 144 dpi metadata so the
+  logical size is 16×16 pt, matching the menu bar slot.
+
 ### Candidate window (`CandidatePanel`)
 
 - It is an `NSPanel` of our own, because the selection in `IMKCandidates` is not
